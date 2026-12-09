@@ -1,0 +1,356 @@
+/**
+ * Frontend pure-logic tests. Run: node --test test_frontend.js
+ * Extracts pure functions from index.html so no production code is changed.
+ */
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { test, describe } = require('node:test');
+
+const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+// Slice out the function definitions: from LC up to (but excluding)
+// the top-level init calls that touch the DOM.
+const start = script.indexOf('var G = function');
+const end = script.indexOf('window.speechSynthesis.onvoiceschanged');
+assert.ok(start > 0 && end > start, 'pure function section not found');
+const pureSource = script.slice(start, end);
+
+const sandbox = {
+  window: { Intl, speechSynthesis: { getVoices: () => [] } },
+  document: {
+    querySelectorAll: () => [],
+    addEventListener() {},
+    getElementById: () => ({ style: {}, classList: { add() {}, remove() {}, toggle() {} },
+      textContent: '', value: '', dataset: {}, addEventListener() {}, setAttribute() {} }),
+  },
+  Intl,
+  localStorage: {
+    _d: {},
+    getItem(k) { return this._d[k] ?? null; },
+    setItem(k, v) { this._d[k] = String(v); },
+    removeItem(k) { delete this._d[k]; },
+  },
+  Date, Math, JSON, String, Number, Array, Object, RegExp, isFinite, parseInt,
+  setTimeout, clearTimeout,
+  toast() {},
+};
+vm.createContext(sandbox);
+vm.runInContext(pureSource, sandbox);
+
+const S = sandbox.S;
+const CFG = sandbox.CFG;
+// Arrays created inside the VM belong to another realm: deepStrictEqual
+// rejects them even with identical contents. Compare serialised form.
+const eq = (actual, expected) =>
+  assert.equal(JSON.stringify(actual), JSON.stringify(expected));
+
+describe('splitInputLines', () => {
+  const f = sandbox.splitInputLines;
+
+  test('half-width and full-width separators', () => {
+    eq(f('apple, banana, pear', 'english'), ['apple', 'banana', 'pear']);
+    eq(f('苹果，香蕉、梨；葡萄', 'chinese'), ['苹果', '香蕉', '梨', '葡萄']);
+    eq(f('a|b/c\td', 'english'), ['a', 'b', 'c', 'd']);
+  });
+
+  test('english punctuation trimmed but apostrophes kept', () => {
+    eq(f("  'don't'  (apple)  ", 'english'), ["'don't'", 'apple']);
+    eq(f('well-known, state-of-the-art', 'english'), ['well-known', 'state-of-the-art']);
+  });
+
+  test('empty input', () => {
+    eq(f('', 'chinese'), []);
+    eq(f('   \n  ', 'english'), []);
+    eq(f(null, 'poem'), []);
+  });
+
+  test('poem splitting', () => {
+    eq(f('床前明月光。疑是地上霜。', 'poem'), ['床前明月光', '疑是地上霜']);
+    eq(f('一行一行的\n第二行', 'poem'), ['一行一行的', '第二行']);
+  });
+
+  test('large input does not throw', () => {
+    const big = Array.from({ length: 1000 }, (_, i) => `word${i}`).join(', ');
+    assert.equal(f(big, 'english').length, 1000);
+  });
+});
+
+describe('helpers', () => {
+  test('normalizeDictKey / cleanLookupText', () => {
+    assert.equal(sandbox.normalizeDictKey('  Hello  '), 'hello');
+    assert.equal(sandbox._cleanLookupText(' a\t b\n c '), 'a b c');
+    assert.equal(sandbox._cleanLookupText(null), '');
+  });
+
+  test('clampInt', () => {
+    assert.equal(sandbox._clampInt('5', 3, 15, 7), 5);
+    assert.equal(sandbox._clampInt('abc', 3, 15, 7), 7);
+    assert.equal(sandbox._clampInt('99', 3, 15, 7), 15);
+    assert.equal(sandbox._clampInt('-1', 3, 15, 7), 3);
+  });
+
+  test('formatInterval speaks seconds then minutes', () => {
+    assert.equal(sandbox.formatInterval(5), '5s');
+    assert.equal(sandbox.formatInterval(59), '59s');
+    assert.equal(sandbox.formatInterval(60), '1分钟');
+    assert.equal(sandbox.formatInterval(65), '1分5秒');
+    assert.equal(sandbox.formatInterval(120), '2分钟');
+    assert.equal(sandbox.formatInterval('90'), '1分30秒');
+  });
+
+  test('interval clamps to 3..120 seconds', () => {
+    assert.equal(sandbox._clampInt('999', 3, 120, 5), 120);
+    assert.equal(sandbox._clampInt('1', 3, 120, 5), 3);
+    assert.equal(sandbox._clampInt('abc', 3, 120, 5), 5);
+  });
+
+  test('speechTimeoutMs scales with rate', () => {
+    const normal = sandbox.speechTimeoutMs('a'.repeat(100), 1.0);
+    const slow = sandbox.speechTimeoutMs('a'.repeat(100), 0.7);
+    assert.ok(slow > normal, `slow ${slow} should exceed normal ${normal}`);
+    assert.ok(Math.abs(slow / normal - 1 / 0.7) < 0.001);
+  });
+});
+
+describe('settings validation', () => {
+  test('loadSettings rejects invalid values', () => {
+    sandbox.localStorage.setItem('dict_settings_v1',
+      JSON.stringify({ spd: 1.5, intv: 999, rc: 9, mode: 'weird', rmn: 'yes' }));
+    // reset to known defaults first
+    Object.assign(S, { spd: 1.0, intv: 5, rc: 2, mode: 'auto' });
+    sandbox.loadSettings();
+    assert.equal(S.spd, 1.0);
+    assert.equal(S.intv, 120, '重复间隔上限已延长到 2 分钟');
+    assert.equal(S.rc, 2);
+    assert.equal(S.mode, 'auto');
+    // a legacy rmn value must be ignored, not resurrected
+    assert.equal('readMeaning' in S, false);
+  });
+
+  test('valid settings loaded', () => {
+    sandbox.localStorage.setItem('dict_settings_v1',
+      JSON.stringify({ spd: 0.7, intv: 8, rc: 3, mode: 'manual' }));
+    sandbox.loadSettings();
+    assert.equal(S.spd, 0.7);
+    assert.equal(S.intv, 8);
+    assert.equal(S.rc, 3);
+    assert.equal(S.mode, 'manual');
+  });
+});
+
+describe('english dictation audio', () => {
+  test('the Chinese meaning is never spoken, and the option is gone', () => {
+    // The 英文读释义 setting was removed: English dictation reads the word only.
+    assert.ok(!/readMeaning/.test(script), 'no readMeaning state');
+    assert.ok(!/英文读释义/.test(html), 'setting row must not exist');
+    assert.ok(!/speak\(\s*item\.mn/.test(script), 'no Chinese read-out in the loop');
+    assert.ok(!/prefetchTTS\([^)]*\bmn\b/.test(script), 'no Chinese prefetch');
+  });
+});
+
+describe('spelling helpers', () => {
+  test('replaceWordInText replaces whole words only', () => {
+    const r = sandbox.replaceWordInText('aple, applepie, aple', 'aple', 'apple');
+    assert.equal(r.count, 2);
+    assert.equal(r.text, 'apple, applepie, apple');
+  });
+
+  test('replaceWordInText is case-insensitive and regex-safe', () => {
+    const r = sandbox.replaceWordInText('Tom and TOM', 'tom', 'Tommy');
+    assert.equal(r.count, 2);
+    assert.equal(r.text, 'Tommy and Tommy');
+    const hyphen = sandbox.replaceWordInText('well-known', 'well-known', 'famous');
+    assert.equal(hyphen.text, 'famous');
+  });
+
+  test('replaceWordInText is a no-op when the word is gone', () => {
+    const r = sandbox.replaceWordInText('apple', 'aple', 'apple');
+    assert.equal(r.count, 0);
+    assert.equal(r.text, 'apple');
+    eq(sandbox.replaceWordInText(null, 'a', 'b'), { text: '', count: 0 });
+    eq(sandbox.replaceWordInText('text', '', 'b'), { text: 'text', count: 0 });
+  });
+
+  test('spellingIssues reports confident typos once, case-insensitively', () => {
+    sandbox.SPELL = {
+      aple: { status: 'typo', suggestion: 'apple', suggestions: ['apple', 'ape'] },
+      xyz: { status: 'unknown', suggestion: '', suggestions: [] },
+    };
+    eq(sandbox.spellingIssues(['APLE', 'aple', 'xyz', 'apple']),
+      [{ word: 'aple', suggestion: 'apple' }]);
+    eq(sandbox.spellInfo('APLE').suggestion, 'apple');
+    assert.equal(sandbox.spellInfo('xyz').status, 'unknown');
+    assert.equal(sandbox.spellInfo('missing'), null);
+  });
+});
+
+describe('per-tab drafts', () => {
+  const base = { chinese: '', english: '', poem: '' };
+
+  test('entering a tab that was never used shows an empty box', () => {
+    const r = sandbox.draftSwitch(base, 'chinese', 'english', '苹果、香蕉');
+    eq(r.drafts, { chinese: '苹果、香蕉', english: '', poem: '' });
+    assert.equal(r.text, '');
+  });
+
+  test('coming back restores what was typed in that tab', () => {
+    // type Chinese, switch to English (empty), type English, switch back
+    let r = sandbox.draftSwitch(base, 'chinese', 'english', '苹果');
+    assert.equal(r.text, '');
+    r = sandbox.draftSwitch(r.drafts, 'english', 'chinese', 'apple');
+    assert.equal(r.text, '苹果');
+    // and the English text is still there when we return again
+    r = sandbox.draftSwitch(r.drafts, 'chinese', 'english', '苹果');
+    assert.equal(r.text, 'apple');
+  });
+
+  test('poem tab is isolated as well', () => {
+    let r = sandbox.draftSwitch(base, 'english', 'poem', 'apple banana');
+    assert.equal(r.text, '');
+    r = sandbox.draftSwitch(r.drafts, 'poem', 'english', '床前明月光');
+    assert.equal(r.text, 'apple banana');
+    eq(r.drafts.poem, '床前明月光');
+  });
+
+  test('defensive against missing state and null text', () => {
+    const r = sandbox.draftSwitch(undefined, 'chinese', 'english', null);
+    assert.equal(r.text, '');
+    eq(r.drafts, { chinese: '' });
+    const r2 = sandbox.draftSwitch(base, '', 'chinese', 'x');
+    assert.equal(r2.text, '');
+    eq(r2.drafts, { chinese: '', english: '', poem: '' });
+  });
+
+  test('the input object is not mutated', () => {
+    const src = { chinese: 'a', english: 'b', poem: 'c' };
+    sandbox.draftSwitch(src, 'chinese', 'english', 'zzz');
+    eq(src, { chinese: 'a', english: 'b', poem: 'c' });
+  });
+});
+
+describe('polyphone reading fix', () => {
+  test('textbook readings replace the modern default when reading', () => {
+    assert.equal(sandbox.sayTextFor('风吹草低见牛羊'), '风吹草低现牛羊');
+    assert.equal(sandbox.sayTextFor('京口瓜洲一水间'), '京口瓜洲一水件');
+    assert.equal(sandbox.sayTextFor('见牛羊，一水间'), '现牛羊，一水件');
+  });
+
+  test('unrelated text is untouched', () => {
+    assert.equal(sandbox.sayTextFor('床前明月光'), '床前明月光');
+    assert.equal(sandbox.sayTextFor('银行'), '银行');
+    assert.equal(sandbox.sayTextFor(''), '');
+    assert.equal(sandbox.sayTextFor(null), '');
+  });
+});
+
+describe('ios home screen packaging', () => {
+  test('viewport covers safe areas', () => {
+    assert.ok(/viewport-fit=cover/.test(html), 'viewport 必须带 viewport-fit=cover');
+    assert.ok(/--sat:env\(safe-area-inset-top/.test(html), '需要安全区变量');
+    assert.ok(/var\(--sab\)/.test(html), '底部要避让主屏幕指示条');
+  });
+
+  test('apple meta tags and 180px icon', () => {
+    assert.ok(/apple-mobile-web-app-capable" content="yes"/.test(html));
+    assert.ok(/apple-mobile-web-app-status-bar-style" content="black-translucent"/.test(html));
+    assert.ok(/apple-touch-icon" sizes="180x180" href="\/icon-180\.png/.test(html));
+    assert.ok(/name="mobile-web-app-capable"/.test(html));
+  });
+
+  test('touch behaviour tuned for an installed app', () => {
+    assert.ok(/touch-action:manipulation/.test(html));
+    assert.ok(/display-mode:standalone/.test(html));
+    assert.ok(/-webkit-text-size-adjust:100%/.test(html));
+    assert.ok(/overscroll-behavior-y:none/.test(html));
+  });
+
+  test('text inputs are at least 16px so iOS does not zoom on focus', () => {
+    assert.ok(/\.ib textarea\{[^}]*font-size:17px/.test(html));
+    assert.ok(/\.dg input\{[^}]*font-size:16px/.test(html));
+  });
+});
+
+describe('session cache bounds', () => {
+  test('trimObj drops the oldest keys only when over the limit', () => {
+    const obj = { a: 1, b: 2, c: 3, d: 4 };
+    assert.equal(sandbox.trimObj(obj, 4), 0);
+    eq(Object.keys(obj), ['a', 'b', 'c', 'd']);
+    assert.equal(sandbox.trimObj(obj, 2), 2);
+    eq(Object.keys(obj), ['c', 'd']);
+    assert.equal(sandbox.trimObj({}, 10), 0);
+    assert.equal(sandbox.trimObj(null, 10), 0);
+  });
+});
+
+describe('end screen summary', () => {
+  test('names the subject and unit', () => {
+    assert.equal(sandbox.endSummary('chinese', 6), '语文 · 完成 6 个词语');
+    assert.equal(sandbox.endSummary('english', 12), '英语 · 完成 12 个单词');
+    assert.equal(sandbox.endSummary('poem', 8), '古诗 · 完成 8 句');
+    assert.equal(sandbox.endSummary('unknown', 0), ' · 完成 0 个词语');
+  });
+});
+
+describe('poem titles', () => {
+  test('a bare title is a title, a punctuated line is verse', () => {
+    assert.equal(sandbox.looksLikePoemTitle('静夜思'), true);
+    assert.equal(sandbox.looksLikePoemTitle('水调歌头·明月几时有'), true);
+    assert.equal(sandbox.looksLikePoemTitle('《静夜思》'), true);
+    assert.equal(sandbox.looksLikePoemTitle('床前明月光，疑是地上霜。'), false);
+    assert.equal(sandbox.looksLikePoemTitle('一行一句诗\n第二句'), false);
+    assert.equal(sandbox.looksLikePoemTitle(''), false);
+    assert.equal(sandbox.looksLikePoemTitle('一'.repeat(20)), false);
+  });
+
+  test('poemKey strips book marks and spaces', () => {
+    assert.equal(sandbox.poemKey('《静夜思》'), '静夜思');
+    assert.equal(sandbox.poemKey(' 水调歌头·明月几时有\u3000'), '水调歌头·明月几时有');
+    assert.equal(sandbox.poemKey(null), '');
+  });
+
+  test('chosenPoem follows the user selection', () => {
+    sandbox.POEM_CACHE = {
+      '水调歌头': [
+        { title: '水调歌头', author: '苏轼', dynasty: '宋', lines: ['明月几时有'] },
+        { title: '水调歌头', author: '刘潜', dynasty: '宋', lines: ['六郡酒泉'] },
+      ],
+    };
+    sandbox.POEM_SEL = {};
+    assert.equal(sandbox.chosenPoem('水调歌头').author, '苏轼');
+    sandbox.POEM_SEL['水调歌头'] = 1;
+    assert.equal(sandbox.chosenPoem('水调歌头').author, '刘潜');
+    eq(sandbox.poemLines('水调歌头'), ['六郡酒泉']);
+    assert.equal(sandbox.chosenPoem('不存在'), null);
+    assert.equal(sandbox.poemLines('不存在'), null);
+    sandbox.POEM_CACHE = {};
+    sandbox.POEM_SEL = {};
+  });
+});
+
+describe('css class hygiene', () => {
+  test('"s" is the page container class, never a state flag', () => {
+    // `.s` carries max-width/padding. Re-using it to mean "shown" silently
+    // inflates the element (this already broke .sum and .ol once).
+    assert.ok(!/classList\.(add|remove|toggle)\(\s*'s'/.test(script),
+      'state toggles must not use the layout class "s"');
+    assert.ok(!/\.(ol|sum|tt)\.s\{/.test(html),
+      'state selectors must not be .X.s');
+  });
+});
+
+describe('history storage', () => {
+  test('corrupted JSON is tolerated', () => {
+    sandbox.localStorage.setItem('dh', '{not json');
+    eq(sandbox.getHistory(), []);
+  });
+
+  test('non-array history is tolerated', () => {
+    sandbox.localStorage.setItem('dh', '{"a":1}');
+    eq(sandbox.getHistory(), []);
+    assert.equal(sandbox.setHistory({ a: 1 }), true);
+    eq(sandbox.getHistory(), []);
+  });
+});

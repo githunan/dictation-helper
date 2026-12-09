@@ -1,0 +1,1820 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0a84ff">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; base-uri 'self'; form-action 'none'">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<meta name="apple-mobile-web-app-title" content="听写助手">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=2">
+<title>听写助手</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB",sans-serif;background:#f2f2f7;color:#1d1d1f;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
+:root{--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
+/* 主屏幕安装后没有浏览器外壳：按钮统一去掉长按菜单与双击缩放 */
+.b,.o,.dbn,.bx,.tb>div,.hi,.hb,.pw,.dtag{touch-action:manipulation;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.lr,.delist,.hl{-webkit-overflow-scrolling:touch}
+.s{max-width:620px;margin:0 auto;padding:calc(22px + var(--sat)) calc(16px + var(--sar)) calc(84px + var(--sab)) calc(16px + var(--sal))}
+.hd{text-align:center;padding:14px 0 14px;font-size:28px;font-weight:700;letter-spacing:0}
+.tb{display:flex;gap:6px;margin:10px 0 14px;padding:4px;background:#eceef3;border:1px solid #dfe2ea;border-radius:10px}
+.tb>div{flex:1;padding:10px 0;border:1px solid transparent;border-radius:8px;background:transparent;font-size:16px;font-weight:600;text-align:center;color:#5f6573;transition:.2s}
+.tb>.a{background:#fff;color:#111827;border-color:#d9dde7;box-shadow:0 1px 1px rgba(0,0,0,.03),0 6px 16px rgba(17,24,39,.06)}
+.ib,.st,.hs,.lk{background:rgba(255,255,255,.9);border:1px solid #e2e5ed;border-radius:10px;box-shadow:0 2px 10px rgba(17,24,39,.04)}
+.ib{padding:14px;margin-bottom:12px}
+.ib textarea{width:100%;height:164px;padding:12px 13px;border:1.5px solid #dfe3ec;border-radius:8px;font-size:17px;font-family:inherit;line-height:1.7;resize:vertical;outline:none;background:#fff}
+.ib textarea:focus{border-color:#5b8dff;box-shadow:0 0 0 3px rgba(74,124,247,.12)}
+.meta{margin-top:8px;font-size:12px;color:#8a90a0;text-align:right}
+.ar{display:flex;gap:8px;margin:12px 0}
+.b{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 16px;border:none;border-radius:8px;font-size:15px;font-weight:600;font-family:inherit;transition:.2s}
+.b:active{transform:translateY(1px)}
+.b[disabled]{opacity:.45;pointer-events:none}
+.b-p{background:#0a84ff;color:#fff;flex:1;padding:14px;font-size:17px}
+.b-s{background:#fff;color:#20242e;border:1.5px solid #dfe3ec}
+.b-warn{background:#fff5f5;color:#b12b2b;border:1.5px solid #f1c8c8}
+.lk{padding:12px 14px;margin-bottom:12px;display:none}
+.lk .b{background:#0a84ff;color:#fff;border:none}
+.lr{margin-top:10px;font-size:14px}
+.lr .w{display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px;padding:7px 0;border-bottom:1px solid #e6e9f1}
+.lr .w:last-child{border-bottom:none}.lr .e{font-weight:600;min-width:84px}.lr .c{color:#5f6573}.lr .m{color:#c0392b}
+.lr .e.bad{color:#c0392b;text-decoration:line-through;text-decoration-thickness:1.5px}
+.lr .n{color:#8a90a0}
+.fx{border:1px solid #f1c8c8;background:#fff5f5;color:#b12b2b;border-radius:6px;padding:3px 10px;margin-right:4px;font-size:13px;font-family:inherit;font-weight:600;min-height:28px;line-height:1.4}
+.fx:active{transform:translateY(1px)}
+.sum{display:none;margin-top:10px;font-size:14px;line-height:1.5;color:#b12b2b;gap:8px;flex-wrap:wrap;align-items:center}
+.sum.on{display:flex}
+.pw{padding:9px 0;border-bottom:1px solid #e6e9f1}
+.pw:last-child{border-bottom:none}
+.pw.on{background:#f0f6ff;border-radius:8px;padding:9px 8px;margin:0 -8px}
+.pt{font-size:15px;font-weight:600;color:#111827}
+.pa{margin-left:8px;font-size:12px;font-weight:400;color:#8a90a0}
+.pl{margin-top:4px;font-size:14px;color:#5f6573;line-height:1.7}
+.pl .pv{color:#9aa0ae}
+.pmiss{font-size:14px;color:#b12b2b;padding:6px 0}
+.st{padding:14px;margin-bottom:12px}
+.st-t{font-size:13px;font-weight:600;margin-bottom:10px;color:#8a90a0}
+.sr{display:flex;align-items:center;justify-content:space-between;padding:8px 0;gap:10px}
+.sr label{font-size:15px;white-space:nowrap;color:#2d3340}
+.so{display:flex;gap:5px}.so .o{padding:9px 12px;min-height:40px;border:1.5px solid #dfe3ec;border-radius:8px;background:#f7f8fb;font-size:14px;color:#5f6573}
+.so .o.a{background:#0a84ff;color:#fff;border-color:#0a84ff}
+#iv{font-size:15px;font-weight:600;min-width:42px;text-align:center;color:#2d3340}
+input[type=range]{-webkit-appearance:none;flex:1;height:6px;background:#d8dde8;border-radius:3px;outline:none;max-width:170px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#0a84ff;border:2px solid #fff;box-shadow:0 1px 6px rgba(10,132,255,.35)}
+.hs{padding:14px;margin-top:14px}
+.hs-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.hs-t{font-size:13px;font-weight:600;color:#8a90a0}
+.hb{padding:8px 12px;min-height:40px;border-radius:8px;border:1.5px solid #dfe3ec;background:#fff;font-size:13px;color:#666}
+.hl{display:flex;flex-direction:column;gap:6px}
+.hi{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:8px;background:#f7f8fb;border:1px solid #e6e9f1;font-size:14px}
+.hi-d{border:0;background:transparent;color:#8a90a0;font-size:18px;line-height:1;padding:0 2px}
+.he{color:#8a90a0;text-align:center;padding:20px 0}
+.ol{display:none;position:fixed;inset:0;background:rgba(0,0,0,.34);backdrop-filter:blur(8px);z-index:200;align-items:center;justify-content:center;padding:calc(20px + var(--sat)) calc(20px + var(--sar)) calc(20px + var(--sab)) calc(20px + var(--sal))}
+.ol.on{display:flex}
+.dg{background:#fff;border:1px solid #e2e5ed;border-radius:10px;padding:20px;width:100%;max-width:340px;box-shadow:0 10px 30px rgba(17,24,39,.15)}
+.dg h3{font-size:18px;margin-bottom:10px;text-align:center;color:#1d1d1f}
+.dg input{width:100%;padding:11px 13px;border:1.5px solid #dfe3ec;border-radius:8px;font-size:16px;font-family:inherit;margin-bottom:14px;outline:none}
+.dg input:focus{border-color:#5b8dff;box-shadow:0 0 0 3px rgba(74,124,247,.12)}
+.db{display:flex;gap:8px}.db .b{flex:1;padding:11px;font-size:15px}.db .bc{background:#f3f5f9;color:#303644;border:1px solid #dde2ec}
+.tt{position:fixed;bottom:calc(84px + var(--sab));left:50%;transform:translateX(-50%);background:rgba(29,29,31,.92);color:#fff;padding:10px 18px;border-radius:8px;font-size:14px;z-index:300;opacity:0;transition:.3s;pointer-events:none}
+.tt.on{opacity:1}
+#ds{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:#1a1a2e;z-index:100;flex-direction:column}
+#ds.v{display:flex}
+.dt{display:flex;justify-content:space-between;align-items:center;padding:calc(16px + var(--sat)) calc(20px + var(--sar)) 16px calc(20px + var(--sal));color:rgba(255,255,255,.7);font-size:15px}
+.dt .bx{background:rgba(255,255,255,.1);border:none;color:#fff;padding:8px 16px;border-radius:8px;font-size:14px}
+.db2{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px}
+.dw{font-size:64px;font-weight:700;color:#fff;text-align:center;line-height:1.3;word-break:break-all}
+.dm{font-size:24px;color:rgba(255,255,255,.5);margin-top:8px}
+.ds2{font-size:14px;color:rgba(255,255,255,.5);margin-top:8px;min-height:22px}
+.dbo{padding:16px calc(20px + var(--sar)) calc(32px + var(--sab)) calc(20px + var(--sal));display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
+.dbn{width:64px;height:64px;border-radius:50%;border:none;background:rgba(255,255,255,.12);color:#fff;font-size:28px;display:flex;align-items:center;justify-content:center;text-align:center;line-height:64px}
+.dbn.p{background:#4A7CF7}
+#de{display:none;position:fixed;inset:0;background:radial-gradient(120% 85% at 50% 0%,#232342 0%,#17172b 60%,#121223 100%);z-index:110;color:#fff;padding:calc(24px + var(--sat)) calc(24px + var(--sar)) calc(24px + var(--sab)) calc(24px + var(--sal));overflow:auto}
+#de.v{display:flex;align-items:center;justify-content:center}
+.decard{width:100%;max-width:520px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:20px;padding:26px 22px 20px;box-shadow:0 18px 50px rgba(0,0,0,.35)}
+.dei{width:60px;height:60px;border-radius:50%;background:linear-gradient(140deg,#34d399,#0f9d58);color:#fff;font-size:28px;line-height:1;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;box-shadow:0 6px 18px rgba(16,185,129,.35)}
+.det{font-size:23px;font-weight:700;text-align:center;letter-spacing:.5px}
+.desub{margin-top:6px;font-size:14px;color:rgba(255,255,255,.55);text-align:center}
+.delist{margin:18px 0;max-height:36vh;overflow:auto;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:2px}
+.dtag{font-size:13px;line-height:1.5;color:rgba(255,255,255,.85);background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.08);border-radius:7px;padding:4px 10px;max-width:100%;overflow-wrap:anywhere}
+.deacts{display:flex;gap:10px;margin-top:4px}
+.deacts .b{flex:1 1 0;padding:14px;font-size:16px;border-radius:10px;white-space:normal}
+.deacts .b-s{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.18)}
+@media(max-width:400px){.dw{font-size:48px}.dbn{width:56px;height:56px;line-height:56px}.b{font-size:14px}}
+@media(min-width:768px){.s{max-width:680px;padding:calc(34px + var(--sat)) calc(24px + var(--sar)) calc(90px + var(--sab)) calc(24px + var(--sal));}.ib textarea{height:220px}.dw{font-size:80px}}
+/* 从主屏幕启动时没有浏览器外壳，列表滚动与下拉不再带动整页 */
+@media(display-mode:standalone){html,body{overscroll-behavior-y:none}.delist,.lr,.hl{overscroll-behavior:contain}}
+</style>
+</head>
+<body>
+
+<div class="s" id="hm">
+  <div class="hd">✏️ 听写助手</div>
+  <div class="tb" id="tabs">
+    <div class="c a" data-sb="chinese">📖 语文</div>
+    <div class="e" data-sb="english">🇬🇧 英语</div>
+    <div class="p" data-sb="poem">🎋 古诗</div>
+  </div>
+  <div class="ib">
+    <textarea id="inp" placeholder="可一次粘贴多个词语，支持空格/逗号/换行自动整理"></textarea>
+    <div class="meta" id="metaInfo">暂无内容</div>
+  </div>
+  <div class="ar">
+    <div class="b b-s b-warn" id="clearBtn">🧹 清空</div>
+    <div class="b b-s" id="svBtn">💾 保存</div>
+  </div>
+  <div class="lk" id="lk">
+    <div class="b" id="lkBtn">🔍 查词</div>
+    <div class="sum" id="lkSum"></div>
+    <div class="lr" id="lr"></div>
+  </div>
+  <div class="lk" id="lkp">
+    <div class="b" id="lkpBtn">📖 取诗句</div>
+    <div class="sum" id="lkpSum"></div>
+    <div class="lr" id="lkpList"></div>
+  </div>
+  <div class="st">
+    <div class="st-t">设置</div>
+    <div class="sr"><label>朗读次数</label><div class="so" id="rpt"><span class="o" data-v="1">1遍</span><span class="o a" data-v="2">2遍</span><span class="o" data-v="3">3遍</span></div></div>
+    <div class="sr"><label>控制</label><div class="so" id="mod"><span class="o a" data-v="auto">自动</span><span class="o" data-v="manual">手动</span></div></div>
+    <div class="sr"><label>重复间隔</label><div style="display:flex;align-items:center;gap:8px;flex:1;justify-content:flex-end"><input type="range" id="int" min="3" max="120" value="5" step="1"><span id="iv">5s</span></div></div>
+    <div class="sr"><label>语速</label><div class="so" id="spd"><span class="o" data-v="slow">慢</span><span class="o a" data-v="normal">中</span><span class="o" data-v="fast">快</span></div></div>
+  </div>
+  <div class="b b-p" id="startBtn">▶ 开始听写</div>
+  <div class="hs">
+    <div class="hs-h"><div class="hs-t">历史</div><div class="hb" id="clearHistoryBtn">清空</div></div>
+    <div class="hl" id="hl"><div class="he">暂无</div></div>
+  </div>
+</div>
+
+<div class="ol" id="svDlg">
+  <div class="dg">
+    <h3>保存</h3>
+    <input type="text" id="svName" placeholder="名称" maxlength="40">
+    <div class="db"><div class="b bc" id="svCancel">取消</div><div class="b b-p" id="svOk">保存</div></div>
+  </div></div>
+
+<div class="ol" id="cfDlg">
+  <div class="dg">
+    <h3 id="cfTitle">请确认</h3>
+    <div id="cfMsg" style="font-size:15px;color:#666;line-height:1.6;text-align:center;margin:8px 0 18px"></div>
+    <div class="db"><div class="b bc" id="cfCancel">取消</div><div class="b b-p" id="cfOk">确定</div></div>
+  </div></div>
+
+<div class="tt" id="tt"></div>
+
+<div id="ds">
+  <div class="dt"><div class="bx" id="exitBtn">← 退出</div><span id="dprog">0/0</span></div>
+  <div class="db2"><div class="dw" id="dword">-</div><div class="dm" id="dmean"></div><div class="ds2" id="dstat"></div></div>
+  <div class="dbo">
+    <div class="dbn" id="prevBtn">⏮</div>
+    <div class="dbn p" id="playBtn">⏸</div>
+    <div class="dbn" id="nextBtn">⏭</div>
+    <div class="dbn" id="rptBtn">🔁</div>
+  </div></div>
+
+<div id="de">
+  <div class="decard">
+    <div class="dei">✓</div>
+    <div class="det">听写完成</div>
+    <div class="desub" id="endSub"></div>
+    <div class="delist" id="endList"></div>
+    <div class="deacts">
+      <div class="b b-s" id="endAgain">再听一遍</div>
+      <div class="b b-p" id="endBack">返回修改</div>
+    </div>
+  </div>
+</div>
+
+<script>
+var G = function (id) { return document.getElementById(id); };
+var I = G('inp'), TT = G('tt'), SD = G('svDlg'), SN = G('svName');
+var HM = G('hm'), DS = G('ds'), DE = G('de');
+var DW = G('dword'), DM = G('dmean'), DST = G('dstat');
+var CD = G('cfDlg'), CM = G('cfMsg');
+var LOOKUP_BATCH = 12;
+
+var S = {
+  sb: 'chinese',
+  it: [],
+  ci: 0,
+  rc: 2,
+  cr: 0,
+  intv: 5,
+  spd: 1.0,
+  mode: 'auto',
+  // Per-tab draft text so switching tabs never leaks one tab's words into
+  // another: each tab remembers its own input and starts empty on first visit.
+  drafts: { chinese: '', english: '', poem: '' },
+  mn: {},
+  running: false,
+  paused: false,
+  awaitManual: false
+};
+var LC = {
+  set: 'dict_settings_v1',
+  dct: 'dict_cache_v1',
+  hst: 'dh',
+};
+var CFG = {
+  historyMax: 10,
+  historyMnMax: 20,
+  dictCacheMax: 600,
+  maxResultRows: 300,
+  spellCacheMax: 2000,
+  poemCacheMax: 300,
+  prefetchMax: 40,
+  pollMs: 120,
+};
+
+var DICT_CACHE = {};
+// word -> {status: ok|typo|unknown, suggestion, suggestions}
+var SPELL = {};
+
+var RUN_ID = 0;
+var PLAY_GEN = 0;
+var TTIM = null;
+var BZ = null, BE = null;
+var dictAudio = null;
+var TTS_PREFETCH = {};
+var activePlay = null;
+var _cfResolve = null;
+var _cfTimer = null;
+var _svTimer = null;
+
+function _safeLocalGet(key, fallback) {
+  try {
+    var v = JSON.parse(localStorage.getItem(key) || 'null');
+    return v == null ? fallback : v;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function _safeLocalSet(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch (e) {
+    toast('本地存储空间不足，请清理历史记录');
+    return false;
+  }
+}
+
+function _safeLocalRemove(key) {
+  try {
+    localStorage.removeItem(key);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function getHistory() {
+  var h = _safeLocalGet(LC.hst, []);
+  return Array.isArray(h) ? h : [];
+}
+
+function setHistory(h) {
+  return _safeLocalSet(LC.hst, Array.isArray(h) ? h : []);
+}
+
+function _cleanLookupText(t) {
+  if (!t) return '';
+  return String(t).replace(/\s+/g, ' ').trim();
+}
+
+function _setGroupActive(elId, sel) {
+  var wrap = G(elId);
+  if (!wrap) return;
+  wrap.querySelectorAll('.o').forEach(function (o) {
+    var active = o.dataset.v === sel;
+    o.classList.toggle('a', active);
+    o.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
+function bindOptionGroup(elId, onPick) {
+  var wrap = G(elId);
+  if (!wrap) return;
+  wrap.querySelectorAll('.o').forEach(function (el) {
+    el.addEventListener('click', function () {
+      _setGroupActive(elId, this.dataset.v);
+      onPick(this.dataset.v);
+    });
+  });
+}
+
+function enhanceA11y(root) {
+  (root || document).querySelectorAll('.b, .o, .tb>div, .dbn, .hb, .hi').forEach(function (el) {
+    if (el.dataset.a11y === '1') return;
+    el.dataset.a11y = '1';
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (el.hasAttribute('disabled')) return;
+      e.preventDefault();
+      el.click();
+    });
+  });
+}
+
+// Timeout budget must scale inversely with playback rate, otherwise slow
+// mode truncates long poems / long Chinese meanings.
+function speechTimeoutMs(text, rate) {
+  return Math.max(15000, String(text || '').length * 400) / (rate || 1);
+}
+
+function _clampInt(v, min, max, d) {
+  var n = parseInt(v, 10);
+  if (isNaN(n)) return d;
+  return Math.max(min, Math.min(max, n));
+}
+
+function persistSettings() {
+  try {
+    localStorage.setItem(LC.set, JSON.stringify({ rc: S.rc, intv: S.intv, spd: S.spd, mode: S.mode }));
+  } catch (e) {}
+}
+
+function loadSettings() {
+  var c = _safeLocalGet(LC.set, null);
+  if (!c) return;
+  if (c.rc === 1 || c.rc === 2 || c.rc === 3) S.rc = c.rc;
+  if (c.mode === 'auto' || c.mode === 'manual') S.mode = c.mode;
+  if (typeof c.intv === 'number') S.intv = _clampInt(c.intv, 3, 120, S.intv);
+  if (typeof c.spd === 'number' && (c.spd === 0.7 || c.spd === 1.0 || c.spd === 1.3)) S.spd = c.spd;
+}
+
+function saveSettings() {
+  persistSettings();
+}
+
+function persistDictCache() {
+  try {
+    var pack = {};
+    Object.keys(DICT_CACHE).forEach(function (k) {
+      if (!DICT_CACHE[k] || !DICT_CACHE[k].meaning) return;
+      pack[k] = {
+        m: DICT_CACHE[k].meaning,
+        s: DICT_CACHE[k].source || '',
+        v: DICT_CACHE[k].via || k,
+        a: DICT_CACHE[k].alternatives || [],
+        t: DICT_CACHE[k].cachedAt || Date.now(),
+      };
+    });
+    localStorage.setItem(LC.dct, JSON.stringify(pack));
+  } catch (e) {}
+}
+
+function normalizeDictKey(word) {
+  return String(word || '').trim().toLowerCase();
+}
+
+function getLocalDict(word) {
+  var key = normalizeDictKey(word);
+  return key ? DICT_CACHE[key] : null;
+}
+
+function setLocalDict(word, data) {
+  var key = normalizeDictKey(word);
+  var meaning = _cleanLookupText((data || {}).meaning || '');
+  if (!key || !meaning) return;
+  DICT_CACHE[key] = {
+    meaning: meaning,
+    source: data.source || '',
+    via: data.via || key,
+    alternatives: Array.isArray(data.alternatives) ? data.alternatives.slice(0, 3) : [],
+    cachedAt: Date.now(),
+  };
+  S.mn[key] = meaning;
+  var items = Object.keys(DICT_CACHE).map(function (k) { return {k: k, t: DICT_CACHE[k].cachedAt || 0}; });
+  if (items.length <= CFG.dictCacheMax) {
+    persistDictCache();
+    return;
+  }
+  items.sort(function (a, b) { return a.t - b.t; });
+  for (var i = 0; i < items.length - CFG.dictCacheMax; i++) {
+    delete DICT_CACHE[items[i].k];
+  }
+  persistDictCache();
+}
+
+function loadLocalDict() {
+  var c = _safeLocalGet(LC.dct, null);
+  if (!c || typeof c !== 'object') return;
+  var pack = [];
+  Object.keys(c).forEach(function (k) {
+    var it = c[k];
+    if (!it || !it.m) return;
+    var key = normalizeDictKey(k);
+    if (!key) return;
+    DICT_CACHE[key] = {
+      meaning: _cleanLookupText(it.m),
+      source: it.s || '',
+      via: it.v || key,
+      alternatives: Array.isArray(it.a) ? it.a.slice(0, 3) : [],
+      cachedAt: _clampInt(it.t, 1, Number.MAX_SAFE_INTEGER, Date.now()),
+    };
+    if (DICT_CACHE[key].meaning) S.mn[key] = DICT_CACHE[key].meaning;
+    pack.push({ k: key, t: DICT_CACHE[key].cachedAt });
+  });
+  pack.sort(function (a, b) { return a.t - b.t; });
+  for (var i = 0; i < pack.length - CFG.dictCacheMax; i++) {
+    delete DICT_CACHE[pack[i].k];
+    delete S.mn[pack[i].k];
+  }
+  if (pack.length > CFG.dictCacheMax) persistDictCache();
+}
+
+// 重复间隔最长 2 分钟：3-59 秒显示秒，之后按分/分秒显示。
+function formatInterval(sec) {
+  var s = Math.round(Number(sec));
+  if (!isFinite(s) || s <= 0) return '5s';
+  if (s < 60) return s + 's';
+  var m = Math.floor(s / 60);
+  var rest = s % 60;
+  return rest ? (m + '分' + rest + '秒') : (m + '分钟');
+}
+
+function applySettingUI() {
+  _setGroupActive('rpt', String(S.rc));
+  _setGroupActive('mod', S.mode);
+  _setGroupActive('spd', S.spd === 0.7 ? 'slow' : (S.spd === 1.3 ? 'fast' : 'normal'));
+  G('int').value = String(S.intv);
+  G('iv').textContent = formatInterval(S.intv);
+}
+
+function mergeHistoryDict(mn) {
+  if (!mn || typeof mn !== 'object') return;
+  Object.keys(mn).forEach(function (k) {
+    var key = normalizeDictKey(k);
+    if (!key) return;
+    var v = _cleanLookupText(mn[k]);
+    if (!v) return;
+    DICT_CACHE[key] = DICT_CACHE[key] || { meaning: v, source: 'history', via: key, alternatives: [], cachedAt: Date.now() };
+    DICT_CACHE[key].meaning = v;
+    DICT_CACHE[key].cachedAt = Date.now();
+    S.mn[key] = v;
+  });
+  var items = Object.keys(DICT_CACHE).map(function (k) { return { k: k, t: DICT_CACHE[k].cachedAt || 0 }; });
+  items.sort(function (a, b) { return a.t - b.t; });
+  for (var i = 0; i < items.length - CFG.dictCacheMax; i++) {
+    delete DICT_CACHE[items[i].k];
+    delete S.mn[items[i].k];
+  }
+  persistDictCache();
+}
+
+function toast(msg) {
+  clearTimeout(TTIM);
+  TT.textContent = msg;
+  TT.classList.add('on');
+  TTIM = setTimeout(function () { TT.classList.remove('on'); }, 2500);
+}
+
+function sScr(screen) {
+  HM.style.display = screen === 'hm' ? 'block' : 'none';
+  DS.classList.toggle('v', screen === 'dc');
+  DE.classList.toggle('v', screen === 'en');
+}
+
+function setPlayBtn(paused) {
+  G('playBtn').textContent = paused ? '▶' : '⏸';
+}
+
+function stopPlayback() {
+  PLAY_GEN += 1;
+  if (activePlay) activePlay.cancel();
+  var a = getDA();
+  a.pause();
+  a.removeAttribute('src');
+  window.speechSynthesis.cancel();
+}
+
+function cancelRun() {
+  RUN_ID += 1;
+  S.running = false;
+  S.paused = false;
+  S.awaitManual = false;
+  setPlayBtn(false);
+  stopPlayback();
+}
+
+function uUI() {
+  var total = S.it.length;
+  var idx = Math.max(0, Math.min(S.ci, total - 1));
+  G('dprog').textContent = total ? (idx + 1) + '/' + total : '0/0';
+  if (!total) {
+    DW.textContent = '-';
+    DM.textContent = '';
+    return;
+  }
+  DW.textContent = S.it[idx].text;
+  DM.textContent = S.it[idx].mn || '';
+}
+
+function sEnd() {
+  S.running = false;
+  S.paused = false;
+  S.awaitManual = false;
+  setPlayBtn(false);
+  sScr('en');
+  renderEnd();
+}
+
+function endSummary(sb, n) {
+  var name = { chinese: '语文', english: '英语', poem: '古诗' }[sb] || '';
+  var unit = sb === 'english' ? '个单词' : (sb === 'poem' ? '句' : '个词语');
+  return name + ' · 完成 ' + n + ' ' + unit;
+}
+
+function renderEnd() {
+  var n = S.it.length;
+  G('endSub').textContent = endSummary(S.sb, n);
+  var list = G('endList');
+  list.textContent = '';
+  S.it.forEach(function (item) {
+    var tag = document.createElement('span');
+    tag.className = 'dtag';
+    tag.textContent = item.text;
+    list.appendChild(tag);
+  });
+  G('endList').style.display = n ? 'flex' : 'none';
+}
+
+function delay(ms) {
+  return new Promise(function (r) { setTimeout(r, ms); });
+}
+
+async function waitIfPaused(runId) {
+  while (runId === RUN_ID && S.paused) {
+    DST.textContent = '已暂停';
+    await delay(CFG.pollMs);
+  }
+  return runId === RUN_ID;
+}
+
+async function waitMs(ms, runId, showCountdown) {
+  var end = Date.now() + ms;
+  var pausedAt = 0;
+  while (Date.now() < end) {
+    if (runId !== RUN_ID) return false;
+    if (S.paused) {
+      if (!pausedAt) pausedAt = Date.now();
+      if (showCountdown) DST.textContent = '已暂停';
+      await delay(CFG.pollMs);
+      continue;
+    }
+    if (pausedAt) {
+      end += Date.now() - pausedAt;
+      pausedAt = 0;
+    }
+    if (showCountdown) {
+      var left = Math.max(1, Math.ceil((end - Date.now()) / 1000));
+      DST.textContent = left + 's...';
+    }
+    await delay(CFG.pollMs);
+  }
+  return runId === RUN_ID;
+}
+
+function getDA() {
+  if (!dictAudio) {
+    dictAudio = new Audio();
+    dictAudio.preload = 'auto';
+  }
+  return dictAudio;
+}
+
+function ttsKey(text, lang) {
+  return lang + '|' + text;
+}
+
+// 多音字纠正：只改「读出来的音」，屏幕上的文字与听写内容一字不改。
+// 目前只收录教材明确注音、与今音不同的固定搭配。
+var SAY_FIX = [
+  ['见牛羊', '现牛羊'],   // 《敕勒歌》「风吹草低见牛羊」：见 通「现」，读 xiàn
+  ['一水间', '一水件']    // 《泊船瓜洲》「京口瓜洲一水间」：间 读 jiàn（隔开）
+];
+
+function sayTextFor(text) {
+  var out = String(text == null ? '' : text);
+  for (var i = 0; i < SAY_FIX.length; i++) {
+    if (out.indexOf(SAY_FIX[i][0]) !== -1) {
+      out = out.split(SAY_FIX[i][0]).join(SAY_FIX[i][1]);
+    }
+  }
+  return out;
+}
+
+function prefetchTTS(text, lang) {
+  if (!text) return null;
+  text = sayTextFor(text);
+  var k = ttsKey(text, lang);
+  if (TTS_PREFETCH[k]) return TTS_PREFETCH[k];
+  var p = fetch('/api/tts?text=' + encodeURIComponent(text) + '&lang=' + encodeURIComponent(lang))
+    .then(function (r) {
+      var ct = (r.headers.get('content-type') || '').toLowerCase();
+      if (!r.ok || ct.indexOf('audio') < 0) throw new Error('tts unavailable');
+      return r.blob();
+    })
+    .catch(function () { delete TTS_PREFETCH[k]; return null; });
+  TTS_PREFETCH[k] = p;
+  var keys = Object.keys(TTS_PREFETCH);
+  if (keys.length > 40) delete TTS_PREFETCH[keys[0]];
+  return p;
+}
+
+function prefetchNext() {
+  var nxt = S.it[S.ci + 1];
+  if (!nxt) return;
+  prefetchTTS(nxt.text, S.sb === 'english' ? 'en-US' : 'zh-CN');
+}
+
+function ldV() {
+  var v = window.speechSynthesis.getVoices();
+  if (!v.length) return;
+  var zv = v.filter(function (x) { return x.lang && x.lang.indexOf('zh') === 0; });
+  var ev = v.filter(function (x) { return x.lang && x.lang.indexOf('en') === 0; });
+  ['Tingting', 'Ting-Ting', 'Sinji', 'Sin-Ji'].forEach(function (n) {
+    var f = zv.find(function (x) { return x.name.indexOf(n) >= 0; });
+    if (f && !BZ) BZ = f;
+  });
+  ['Samantha', 'Alex', 'Karen', 'Daniel'].forEach(function (n) {
+    var f = ev.find(function (x) { return x.name.indexOf(n) >= 0; });
+    if (f && !BE) BE = f;
+  });
+  if (!BZ && zv.length) BZ = zv[0];
+  if (!BE && ev.length) BE = ev[0];
+}
+
+function speakByBrowser(text, lang) {
+  return new Promise(function (resolve) {
+    var done = false;
+    var started = false;
+    var gen = PLAY_GEN;
+    var startTm = null, hardTm = null, keepTm = null;
+    function finish() {
+      if (done) return;
+      done = true;
+      clearTimeout(startTm);
+      clearTimeout(hardTm);
+      clearInterval(keepTm);
+      resolve();
+    }
+    try { window.speechSynthesis.cancel(); } catch (e) {}
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = lang;
+    u.rate = S.spd;
+    u.pitch = 1;
+    if (lang === 'zh-CN' && BZ) u.voice = BZ;
+    if (lang !== 'zh-CN' && BE) u.voice = BE;
+    u.onstart = function () { started = true; };
+    u.onend = finish;
+    u.onerror = finish;
+    startTm = setTimeout(function () { if (!started) finish(); }, 4000);
+    hardTm = setTimeout(function () {
+      if (!done) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+        finish();
+      }
+    }, speechTimeoutMs(text, S.spd));
+    try {
+      window.speechSynthesis.speak(u);
+    } catch (e) {
+      finish();
+      return;
+    }
+    // Some browsers pause long utterances on their own; only resume when actually paused.
+    keepTm = setInterval(function () {
+      if (done || gen !== PLAY_GEN) { clearInterval(keepTm); return; }
+      if (window.speechSynthesis.paused) {
+        try { window.speechSynthesis.resume(); } catch (e) {}
+      }
+    }, 1000);
+  });
+}
+
+function playBlob(blob, timeoutMs) {
+  return new Promise(function (resolve, reject) {
+    // Only one playback owns the shared <audio> element at a time.
+    if (activePlay) activePlay.cancel();
+    var a = getDA();
+    var url = URL.createObjectURL(blob);
+    var done = false;
+    var gen = PLAY_GEN;
+    var tm = null;
+    var task = {};
+    function clearHandlers() {
+      a.onended = null;
+      a.onerror = null;
+      a.onpause = null;
+    }
+    task.cancel = function () {
+      if (done) return;
+      done = true;
+      cleanup();
+      var err = new Error('audio superseded');
+      err.aborted = true;
+      reject(err);
+    };
+    activePlay = task;
+    tm = setTimeout(function () {
+      if (!done) {
+        done = true;
+        cleanup();
+        a.pause();
+        reject(new Error('audio timeout'));
+      }
+    }, timeoutMs || 15000);
+    function finish(ok) {
+      if (done) return;
+      done = true;
+      cleanup();
+      if (ok) resolve();
+      else reject(new Error('audio failed'));
+    }
+    a.onended = function () { finish(true); };
+    a.onerror = function () { finish(false); };
+    // A `pause` event also fires when src changes. Ignore it unless the
+    // playback generation changed (user pressed stop/next).
+    a.onpause = function () { if (gen !== PLAY_GEN) finish(true); };
+    function applyRate() {
+      if (done) return;
+      if (a.playbackRate !== S.spd) {
+        try { a.playbackRate = S.spd; } catch (e) {}
+      }
+      // Some WebKit builds reset playbackRate when a new src loads.
+      if (a.playbackRate !== S.spd && !rateWarned) {
+        rateWarned = true;
+        toast('当前浏览器不支持调节语速');
+      }
+    }
+    function cleanup() {
+      clearTimeout(tm);
+      clearHandlers();
+      a.removeEventListener('canplay', applyRate);
+      URL.revokeObjectURL(url);
+      if (activePlay === task) activePlay = null;
+    }
+    var rateWarned = false;
+    a.src = url;
+    try { a.currentTime = 0; } catch (e) {}
+    // Server audio has a fixed rate; the browser's time-stretching makes
+    // 慢/中/快 work for every TTS source.
+    try { a.playbackRate = S.spd; } catch (e) {}
+    a.addEventListener('canplay', applyRate, { once: true });
+    var started = a.play();
+    if (started && typeof started.then === 'function') {
+      started.then(applyRate).catch(function () { finish(false); });
+    }
+  });
+}
+
+async function speak(text, lang) {
+  var gen = PLAY_GEN, runId = RUN_ID;
+  if (gen !== PLAY_GEN || runId !== RUN_ID) return;
+  var spoken = sayTextFor(text);
+  var blob = null;
+  try {
+    blob = await prefetchTTS(spoken, lang);
+  } catch (e) {}
+  if (gen !== PLAY_GEN || runId !== RUN_ID) return;
+  if (blob) {
+    try {
+      await playBlob(blob, speechTimeoutMs(spoken, S.spd));
+      return;
+    } catch (e) {
+      if (e && e.aborted) return;  // stopped or replaced by a newer word
+    }
+  }
+  if (gen !== PLAY_GEN || runId !== RUN_ID) return;
+  await speakByBrowser(spoken, lang);
+}
+
+// Pure: stash the text of the tab being left, return the text of the tab
+// being entered (empty string when that tab has never been typed in).
+function draftSwitch(drafts, fromSb, toSb, currentText) {
+  var next = {};
+  var src = drafts || {};
+  Object.keys(src).forEach(function (k) { next[k] = String(src[k] == null ? '' : src[k]); });
+  if (fromSb) next[fromSb] = String(currentText == null ? '' : currentText);
+  var text = next[toSb];
+  return {
+    drafts: next,
+    text: text == null ? '' : String(text)
+  };
+}
+
+function switchTab(v, presetText) {
+  var map = { c: 'chinese', e: 'english', p: 'poem' };
+  var sb = map[v] || v;
+  if (!sb) return;
+  var res = draftSwitch(S.drafts, S.sb, sb, I.value);
+  S.drafts = res.drafts;
+  S.sb = sb;
+  if (typeof presetText === 'string') {
+    // Loading a saved record: it owns this tab's draft from now on.
+    S.drafts[sb] = presetText;
+    I.value = presetText;
+  } else {
+    I.value = res.text;
+  }
+  document.querySelectorAll('#tabs>div').forEach(function (tab) {
+    tab.classList.toggle('a', tab.dataset.sb === sb);
+  });
+  I.placeholder = {
+    chinese: '可一次粘贴多个词语，支持连写/空格/逗号/换行自动整理',
+    english: '可一次粘贴多个单词，支持空格/逗号/换行自动整理',
+    poem: '每行输入诗名即可（如 静夜思），也可直接粘贴整首诗句'
+  }[sb];
+  G('lk').style.display = sb === 'english' ? 'block' : 'none';
+  G('lkp').style.display = sb === 'poem' ? 'block' : 'none';
+  updMeta();
+}
+
+function showLookupProgress(done, total) {
+  var msg = total ? ('查询中(' + done + '/' + total + ')') : '查询中...';
+  G('lkBtn').textContent = msg;
+}
+
+function rHst() {
+  var lst = G('hl');
+  var h = getHistory();
+  lst.textContent = '';
+  if (!h.length) {
+    var empty = document.createElement('div');
+    empty.className = 'he';
+    empty.textContent = '暂无';
+    lst.appendChild(empty);
+    return;
+  }
+  h.forEach(function (x, i) {
+    var row = document.createElement('div');
+    row.className = 'hi';
+
+    var label = document.createElement('span');
+    var ic = { chinese: '语', english: '英', poem: '诗' }[x && x.sb] || '语';
+    label.textContent = '[' + ic + '] ' + String((x && x.name) || '未命名');
+
+    var ts = x ? Number(x.time) : NaN;
+    var date = document.createElement('span');
+    date.textContent = isFinite(ts) && ts > 0
+      ? new Date(ts).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric' })
+      : '';
+
+    var del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'hi-d';
+    del.title = '删除';
+    del.setAttribute('aria-label', '删除历史：' + label.textContent);
+    del.textContent = '×';
+
+    del.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var hh = getHistory();
+      if (i < 0 || i >= hh.length) return;
+      hh.splice(i, 1);
+      if (setHistory(hh)) toast('已删除该条历史');
+      rHst();
+    });
+    row.addEventListener('click', function () {
+      var x2 = getHistory()[i];
+      if (!x2) return;
+      mergeHistoryDict(x2.mn);
+      clearLookupResult();
+      G('lkBtn').textContent = '🔍 查词';
+      switchTab(x2.sb || 'chinese', String(x2.text || ''));
+      toast('已加载：' + String(x2.name || '未命名'));
+    });
+
+    row.appendChild(label);
+    row.appendChild(date);
+    row.appendChild(del);
+    lst.appendChild(row);
+  });
+  enhanceA11y(lst);
+}
+
+function splitChineseContinuousWords(raw) {
+  var text = String(raw || '').trim();
+  if (!text) return [];
+  if (text.length <= 4) return [text];
+  if (!/^[\u3400-\u4DBF\u4E00-\u9FFF]+$/.test(text)) return [text];
+  if (!(window.Intl && Intl.Segmenter)) return [text];
+  try {
+    var seg = new Intl.Segmenter('zh-CN', { granularity: 'word' });
+    var parts = [];
+    Array.from(seg.segment(text)).forEach(function (x) {
+      var s = (x && x.segment ? x.segment : '').trim();
+      if (!s) return;
+      if (x && x.isWordLike === false) return;
+      parts.push(s);
+    });
+    // Merge single Chinese characters to avoid outputs like "链" + "接".
+    var merged = [];
+    for (var i = 0; i < parts.length; i++) {
+      var cur = parts[i];
+      var isSingleChinese = /^[\u3400-\u4DBF\u4E00-\u9FFF]$/.test(cur);
+      if (!isSingleChinese) {
+        merged.push(cur);
+        continue;
+      }
+      var next = parts[i + 1] || '';
+      var nextIsChinese = /^[\u3400-\u4DBF\u4E00-\u9FFF]+$/.test(next);
+      if (nextIsChinese) {
+        parts[i + 1] = cur + next;
+        continue;
+      }
+      if (merged.length && /^[\u3400-\u4DBF\u4E00-\u9FFF]+$/.test(merged[merged.length - 1])) {
+        merged[merged.length - 1] += cur;
+        continue;
+      }
+      merged.push(cur);
+    }
+    parts = merged;
+    if (parts.length >= 2) return parts;
+  } catch (e) {}
+  return [text];
+}
+
+function splitInputLines(text, sb) {
+  var t = String(text || '').replace(/\r\n?/g, '\n').replace(/\u3000/g, ' ');
+  if (!t.trim()) return [];
+
+  if (sb === 'poem') {
+    var poemLines = t.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    if (poemLines.length <= 1) {
+      poemLines = t.split(/[。！？；;]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    }
+    return poemLines;
+  }
+
+  t = t.replace(/[,，、；;|/]+/g, '\n').replace(/\t+/g, '\n');
+  var out = [];
+  t.split('\n').forEach(function (line) {
+    var raw = line.trim();
+    if (!raw) return;
+    if (sb === 'english') {
+      raw.split(/\s+/).forEach(function (w) {
+        var clean = String(w).replace(/^[^A-Za-z0-9'-]+|[^A-Za-z0-9'-]+$/g, '');
+        if (clean) out.push(clean);
+      });
+      return;
+    }
+    var ps = raw.split(/\s+/).filter(Boolean);
+    if (ps.length >= 3 || (ps.length === 2 && raw.length <= 14)) {
+      ps.forEach(function (w) { out.push(w); });
+      return;
+    }
+    if (raw.indexOf(' ') < 0) {
+      splitChineseContinuousWords(raw).forEach(function (w) { out.push(w); });
+      return;
+    }
+    out.push(raw);
+  });
+  return out;
+}
+
+function normalizeInputText(text, sb) {
+  return splitInputLines(text, sb).join('\n');
+}
+
+function autoFormatInput(silent) {
+  var before = String(I.value || '');
+  var after = normalizeInputText(before, S.sb);
+  var changed = before.replace(/\r\n?/g, '\n').trim() !== after;
+  if (changed) I.value = after;
+  updMeta();
+  if (!silent && changed) toast('已自动整理为每行一条');
+}
+
+function updMeta() {
+  var t = I.value || '';
+  var chars = t.replace(/\s+/g, '').trim().length;
+  var lines = splitInputLines(t, S.sb).length;
+  var tag = { chinese: '语文', english: '英语', poem: '古诗' }[S.sb] || '';
+  G('metaInfo').textContent = lines ? (tag + '：' + lines + '条 / ' + chars + '字') : '暂无内容';
+}
+
+function closeConfirm(v) {
+  CD.classList.remove('on');
+  clearTimeout(_cfTimer);
+  _cfTimer = null;
+  if (_cfResolve) {
+    var resolve = _cfResolve;
+    _cfResolve = null;
+    resolve(!!v);
+  }
+}
+
+function askConfirm(message) {
+  return new Promise(function (resolve) {
+    clearTimeout(_cfTimer);
+    _cfResolve = resolve;
+    CM.textContent = message || '确定继续吗？';
+    CD.classList.add('on');
+    _cfTimer = setTimeout(function () { closeConfirm(false); }, 30000);
+  });
+}
+
+async function runLoop(runId) {
+  while (runId === RUN_ID && S.ci < S.it.length) {
+    var item = S.it[S.ci];
+    S.cr = 0;
+    while (runId === RUN_ID && S.cr < S.rc) {
+      if (!(await waitIfPaused(runId))) return;
+      S.cr += 1;
+      uUI();
+      if (S.cr === 1) prefetchNext();
+      DST.textContent = S.cr + '/' + S.rc;
+      try {
+        if (S.sb === 'english') {
+          // Dictation reads the English word only; the Chinese meaning is
+          // shown on screen but never spoken.
+          await speak(item.text, 'en-US');
+          if (runId !== RUN_ID) return;
+          if (S.paused) {
+            S.cr = Math.max(0, S.cr - 1);
+            continue;
+          }
+        } else {
+          await speak(item.text, 'zh-CN');
+        }
+      } catch (e) {}
+      if (runId !== RUN_ID) return;
+      if (S.paused) {
+        S.cr = Math.max(0, S.cr - 1);
+        continue;
+      }
+      if (S.cr < S.rc) {
+        var okRepeat = await waitMs(S.intv * 1000, runId, false);
+        if (!okRepeat) return;
+      }
+    }
+
+    if (runId !== RUN_ID) return;
+    if (S.mode === 'manual') {
+      S.running = false;
+      S.paused = true;
+      S.awaitManual = true;
+      setPlayBtn(true);
+      DST.textContent = '手动模式：点 ▶ 继续';
+      return;
+    }
+
+    S.ci += 1;
+    if (S.ci >= S.it.length) break;
+    uUI();
+    var okNext = await waitMs(S.intv * 1000, runId, true);
+    if (!okNext) return;
+  }
+
+  if (runId === RUN_ID) sEnd();
+}
+
+function restartFromCurrent() {
+  if (!S.it.length) return;
+  stopPlayback();
+  S.paused = false;
+  S.awaitManual = false;
+  setPlayBtn(false);
+  if (S.ci < 0) S.ci = 0;
+  if (S.ci >= S.it.length) {
+    sEnd();
+    return;
+  }
+  S.running = true;
+  uUI();
+  sScr('dc');
+  var runId = ++RUN_ID;
+  runLoop(runId);
+}
+
+function parseInputItems() {
+  var lines = splitInputLines(I.value, S.sb);
+  if (!lines.length) return [];
+  return lines.map(function (raw) {
+    if (!raw) return null;
+    if (S.sb === 'english') {
+      var k = raw.toLowerCase();
+      return { text: raw, mn: S.mn[k] || S.mn[raw] || '' };
+    }
+    return { text: raw, mn: '' };
+  }).filter(Boolean);
+}
+
+function _escapeRe(s) {
+  return String(s == null ? '' : s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function replaceWordInText(text, from, to) {
+  var src = String(text == null ? '' : text);
+  var f = String(from || '').trim();
+  if (!src || !f) return { text: src, count: 0 };
+  var re = new RegExp('\\b' + _escapeRe(f) + '\\b', 'gi');
+  var n = 0;
+  var out = src.replace(re, function () { n += 1; return to; });
+  return { text: out, count: n };
+}
+
+// 会话内缓存不做无上限增长；满了就丢最早的一批键。
+function trimObj(obj, max) {
+  var keys = Object.keys(obj || {});
+  var excess = keys.length - Math.max(0, max);
+  if (excess <= 0) return 0;
+  for (var i = 0; i < excess; i++) delete obj[keys[i]];
+  return excess;
+}
+
+function spellInfo(word) {
+  var k = normalizeDictKey(word);
+  return k ? (SPELL[k] || null) : null;
+}
+
+// Ask the server (local word list, no network needed) whether each word is
+// spelled correctly. Silent on failure: no hints beats a broken dictation.
+function fetchSpelling(words) {
+  var uniq = [];
+  var seen = {};
+  (words || []).forEach(function (w) {
+    var k = normalizeDictKey(w);
+    if (!k || seen[k] || SPELL[k]) return;
+    seen[k] = 1;
+    uniq.push(k);
+  });
+  if (!uniq.length) return Promise.resolve();
+  return fetch('/api/spell', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ words: uniq })
+  }).then(function (r) {
+    if (!r.ok) throw new Error('spell ' + r.status);
+    return r.json();
+  }).then(function (d) {
+    var res = (d && d.results) || {};
+    Object.keys(res).forEach(function (k) {
+      if (res[k] && res[k].status) SPELL[k] = res[k];
+    });
+    trimObj(SPELL, CFG.spellCacheMax);
+  }).catch(function () {});
+}
+
+function spellingIssues(words) {
+  var out = [];
+  var seen = {};
+  (words || []).forEach(function (w) {
+    var k = normalizeDictKey(w);
+    var sp = k ? SPELL[k] : null;
+    if (!sp || sp.status !== 'typo' || !sp.suggestion || seen[k]) return;
+    seen[k] = 1;
+    out.push({ word: k, suggestion: sp.suggestion });
+  });
+  return out;
+}
+
+function clearLookupResult() {
+  G('lr').textContent = '';
+  var sum = G('lkSum');
+  if (sum) {
+    sum.textContent = '';
+    sum.classList.remove('on');
+  }
+}
+
+function applySpellFix(from, to) {
+  var r = replaceWordInText(I.value, from, to);
+  if (!r.count) { toast('输入框中已找不到 ' + from); return; }
+  I.value = r.text;
+  autoFormatInput(true);
+  toast('已改为 ' + to);
+  lookupWords();
+}
+
+function fixAllSpelling(issues) {
+  var text = I.value;
+  var changed = 0;
+  (issues || []).forEach(function (it) {
+    var r = replaceWordInText(text, it.word, it.suggestion);
+    if (r.count) {
+      text = r.text;
+      changed += 1;
+    }
+  });
+  if (!changed) { toast('没有可替换的单词'); return; }
+  I.value = text;
+  autoFormatInput(true);
+  toast('已修正 ' + changed + ' 个单词');
+  lookupWords();
+}
+
+function renderSpellSummary(out) {
+  var sum = G('lkSum');
+  sum.textContent = '';
+  var issues = spellingIssues(out.map(function (x) { return x.w; }));
+  if (!issues.length) {
+    sum.classList.remove('on');
+    return;
+  }
+  var txt = document.createElement('span');
+  var head = issues.slice(0, 4).map(function (it) { return it.word + ' → ' + it.suggestion; });
+  txt.textContent = '⚠ ' + issues.length + ' 个单词拼写可能有误：' + head.join('、') + (issues.length > 4 ? ' 等' : '');
+  sum.appendChild(txt);
+  if (issues.length > 1) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'fx';
+    btn.textContent = '一键替换';
+    btn.addEventListener('click', function () { fixAllSpelling(issues); });
+    sum.appendChild(btn);
+  }
+  sum.classList.add('on');
+}
+
+function spellCell(row, x, sp) {
+  var cell = document.createElement('span');
+  if (sp && sp.status === 'typo' && sp.suggestion) {
+    cell.className = 'm';
+    cell.appendChild(document.createTextNode('⚠ 拼写可能有误，是否指 '));
+    var opts = (sp.suggestions && sp.suggestions.length) ? sp.suggestions.slice(0, 3) : [sp.suggestion];
+    opts.forEach(function (s) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'fx';
+      b.textContent = s;
+      b.addEventListener('click', function () { applySpellFix(x.w, s); });
+      cell.appendChild(b);
+    });
+  } else if (sp && sp.status === 'unknown') {
+    cell.className = 'n';
+    cell.textContent = x.m ? ('词典未收录，请确认拼写 · ' + x.m) : '词典未收录，请确认拼写';
+  } else {
+    cell.className = x.m ? 'c' : 'm';
+    cell.textContent = x.m || x.err || '未找到';
+  }
+  row.appendChild(cell);
+}
+
+// ---- 古诗：只输标题，自动取诗句 ----
+var POEM_CACHE = {};   // 归一化标题 -> 候选诗数组
+var POEM_SEL = {};     // 归一化标题 -> 选中的候选下标
+
+function poemKey(text) {
+  return String(text == null ? '' : text)
+    .replace(/[《》〈〉「」『』"'“”‘’\s\u3000]/g, '')
+    .toLowerCase();
+}
+
+// A bare title has no sentence punctuation and stays short. Anything longer or
+// punctuated is treated as already-pasted poem text (the old workflow).
+function looksLikePoemTitle(text) {
+  var t = String(text == null ? '' : text).trim();
+  if (!t || t.length > 16) return false;
+  return !/[。！？，、；：,.!?;:\r\n]/.test(t);
+}
+
+function fetchPoems(titles) {
+  var uniq = [];
+  var seen = {};
+  (titles || []).forEach(function (t) {
+    var k = poemKey(t);
+    if (!k || seen[k]) return;
+    seen[k] = 1;
+    uniq.push(k);
+  });
+  if (!uniq.length) return Promise.resolve(true);
+  return fetch('/api/poem', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ titles: uniq })
+  }).then(function (r) {
+    if (!r.ok) throw new Error('poem ' + r.status);
+    return r.json();
+  }).then(function (d) {
+    var rows = (d && d.results) || [];
+    rows.forEach(function (row) {
+      POEM_CACHE[poemKey(row.title)] = row.matches || [];
+    });
+    trimObj(POEM_CACHE, CFG.poemCacheMax);
+    return true;
+  }).catch(function () {
+    return false;
+  });
+}
+
+function poemMatches(title) {
+  var k = poemKey(title);
+  return (k && POEM_CACHE[k]) || null;
+}
+
+function chosenPoem(title) {
+  var list = poemMatches(title);
+  if (!list || !list.length) return null;
+  var idx = POEM_SEL[poemKey(title)] || 0;
+  return list[idx] || list[0];
+}
+
+function poemLines(title) {
+  var m = chosenPoem(title);
+  return (m && m.lines) ? m.lines.slice() : null;
+}
+
+function renderPoemPanel(titles) {
+  var lst = G('lkpList');
+  var sum = G('lkpSum');
+  lst.textContent = '';
+  sum.textContent = '';
+  sum.classList.remove('on');
+  var missing = [];
+  var found = 0;
+  (titles || []).forEach(function (t) {
+    var key = poemKey(t);
+    var list = POEM_CACHE[key];
+    if (!list || !list.length) {
+      missing.push(t);
+      return;
+    }
+    found += 1;
+    var sel = POEM_SEL[key] || 0;
+    // 最多展示 3 个版本，避免同名诗把面板撑爆
+    list.slice(0, 3).forEach(function (m, mi) {
+      var box = document.createElement('div');
+      box.className = 'pw' + (list.length > 1 && mi === sel ? ' on' : '');
+      var head = document.createElement('div');
+      head.className = 'pt';
+      head.textContent = m.title;
+      var who = document.createElement('span');
+      who.className = 'pa';
+      who.textContent = (m.dynasty ? m.dynasty + '·' : '') + m.author;
+      head.appendChild(who);
+      var body = document.createElement('div');
+      body.className = 'pl';
+      body.textContent = (m.lines || []).join(' ');
+      box.appendChild(head);
+      box.appendChild(body);
+      if (list.length > 1) {
+        box.setAttribute('role', 'button');
+        box.tabIndex = 0;
+        box.addEventListener('click', function () {
+          POEM_SEL[key] = mi;
+          renderPoemPanel(titles);
+          toast('已选：' + m.title + '（' + m.author + '）');
+        });
+        box.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); box.click(); }
+        });
+      }
+      lst.appendChild(box);
+    });
+  });
+  missing.forEach(function (t) {
+    var d = document.createElement('div');
+    d.className = 'pmiss';
+    d.textContent = '未找到《' + t + '》，请检查诗名，或直接粘贴诗句';
+    lst.appendChild(d);
+  });
+  if (missing.length) {
+    sum.textContent = '⚠ ' + missing.length + ' 首未找到' + (found ? '，' + found + ' 首已识别' : '');
+    sum.classList.add('on');
+  } else if (found) {
+    var multi = (titles || []).some(function (t) {
+      var l = POEM_CACHE[poemKey(t)];
+      return l && l.length > 1;
+    });
+    toast('已识别 ' + found + ' 首' + (multi ? '，点诗句可切换版本' : ''));
+  }
+}
+
+function clearPoemPanel() {
+  G('lkpList').textContent = '';
+  var sum = G('lkpSum');
+  sum.textContent = '';
+  sum.classList.remove('on');
+}
+
+async function lookupWords() {
+  autoFormatInput(true);
+  var lines = splitInputLines(I.value, 'english');
+  if (!lines.length) {
+    toast('请先输入英文单词');
+    return;
+  }
+  if (lines.length > 200) {
+    toast('共 ' + lines.length + ' 条，会分批查询，请稍候');
+  }
+  var words = [];
+  var seen = {};
+  var order = {};
+  lines.forEach(function (w) {
+    var k = w.toLowerCase();
+    if (!seen[k]) {
+      seen[k] = true;
+      words.push(k);
+      order[k] = words.length - 1;
+    }
+  });
+  var btn = G('lkBtn');
+  var total = words.length;
+  await fetchSpelling(words);
+  btn.style.opacity = '.7';
+  btn.setAttribute('disabled', 'disabled');
+  showLookupProgress(0, total);
+  var out = [];
+  for (var i = 0; i < words.length; i += LOOKUP_BATCH) {
+    var batch = words.slice(i, i + LOOKUP_BATCH);
+    var batchResult = await Promise.all(batch.map(function (w) {
+      return lookupWordSmart(w).then(function (d) {
+        return { w: w, d: d || {} };
+      }).catch(function () {
+        return { w: w, d: { error: '网络错误', source: '', alternatives: [] } };
+      });
+    }));
+    batchResult.forEach(function (r) {
+      var w = r.w;
+      var d = r.d || {};
+      var meaning = (d.meaning || '').trim();
+      if (meaning) {
+        setLocalDict(w, d);
+      }
+      out.push({
+        w: w,
+        m: meaning,
+        err: d.error || '',
+        src: d.source || '',
+        via: d.via || '',
+        alt: Array.isArray(d.alternatives) ? d.alternatives : []
+      });
+    });
+    out.sort(function (a, b) {
+      return (order[a.w] || 0) - (order[b.w] || 0);
+    });
+    showLookupProgress(Math.min(total, out.length), total);
+  }
+  if (total > 0) {
+    persistDictCache();
+  }
+  var lr = G('lr');
+  lr.textContent = '';
+  // 一次查太多会把 iPad 卡住：超过上限只渲染前面的部分并给出说明。
+  var shown = out.slice(0, CFG.maxResultRows);
+  shown.forEach(function (x) {
+    var row = document.createElement('div');
+    row.className = 'w';
+    var sp = spellInfo(x.w);
+    var word = document.createElement('span');
+    word.className = (sp && sp.status === 'typo') ? 'e bad' : 'e';
+    word.textContent = x.w;
+    row.appendChild(word);
+    spellCell(row, x, sp);
+    lr.appendChild(row);
+  });
+  if (out.length > shown.length) {
+    var moreRow = document.createElement('div');
+    moreRow.className = 'w';
+    var moreNote = document.createElement('span');
+    moreNote.className = 'n';
+    moreNote.textContent = '共 ' + out.length + ' 条，已显示前 ' + shown.length + ' 条；建议分批查词';
+    moreRow.appendChild(moreNote);
+    lr.appendChild(moreRow);
+  }
+  renderSpellSummary(out);
+  btn.textContent = '🔍 查词';
+  btn.removeAttribute('disabled');
+  btn.style.opacity = '1';
+  var issues = spellingIssues(words);
+  toast(issues.length ? ('查词完成，' + issues.length + ' 个单词拼写可能有误') : '查词完成');
+}
+
+function lookupWordSmart(word) {
+  var key = normalizeDictKey(word);
+  if (!key) return Promise.resolve({ meaning: '', error: '单词为空', source: '', alternatives: [] });
+  var hit = getLocalDict(key);
+  if (hit && hit.meaning) {
+    return Promise.resolve({
+      word: key,
+      meaning: hit.meaning,
+      source: hit.source || '本地',
+      via: hit.via || key,
+      alternatives: hit.alternatives || []
+    });
+  }
+  return fetch('/api/lookup?word=' + encodeURIComponent(key), { cache: 'no-store' }).then(function (r0) {
+    if (!r0.ok) throw new Error('network');
+    return r0.json();
+  }).then(function (d0) {
+    var m0 = _cleanLookupText(d0 && d0.meaning);
+    if (m0) {
+      return {
+        word: key,
+        meaning: m0,
+        source: d0.source || 'backend',
+        via: d0.via || key,
+        alternatives: Array.isArray(d0.alternatives) ? d0.alternatives : []
+      };
+    }
+    var errMsg = d0 && d0.error ? d0.error : '未找到';
+    return { meaning: '', error: errMsg, source: d0.source || 'backend', via: d0.via || key, alternatives: Array.isArray(d0.alternatives) ? d0.alternatives : [] };
+  }).catch(function () {
+    return { meaning: '', error: '网络错误', source: '', alternatives: [] };
+  });
+}
+
+function bindEvents() {
+  document.querySelectorAll('#tabs>div').forEach(function (t) {
+    t.addEventListener('click', function () { switchTab(this.dataset.sb); });
+  });
+
+  bindOptionGroup('rpt', function (v) {
+    S.rc = parseInt(v, 10);
+    saveSettings();
+  });
+
+  bindOptionGroup('mod', function (v) {
+    S.mode = v;
+    saveSettings();
+  });
+
+  bindOptionGroup('spd', function (v) {
+    S.spd = { slow: 0.7, normal: 1.0, fast: 1.3 }[v];
+    saveSettings();
+  });
+
+  G('int').addEventListener('input', function () {
+    S.intv = _clampInt(this.value, 3, 120, 5);
+    G('iv').textContent = formatInterval(S.intv);
+    saveSettings();
+  });
+
+  G('lkBtn').addEventListener('click', lookupWords);
+
+  G('lkpBtn').addEventListener('click', async function () {
+    var btn = G('lkpBtn');
+    var titles = parseInputItems().map(function (x) { return x.text; });
+    if (!titles.length) { toast('请先输入诗名'); return; }
+    if (!titles.every(looksLikePoemTitle)) {
+      toast('输入框里已是诗句，可直接听写');
+      return;
+    }
+    btn.textContent = '取诗句中...';
+    var ok = true;
+    try {
+      ok = await fetchPoems(titles);
+    } finally {
+      btn.textContent = '📖 取诗句';
+    }
+    if (ok === false) { toast('诗句库暂时不可用，请直接粘贴诗句'); return; }
+    renderPoemPanel(titles);
+  });
+
+  G('svBtn').addEventListener('click', function () {
+    autoFormatInput(true);
+    if (!I.value.trim()) { toast('请先输入内容'); return; }
+    SN.value = { chinese: '语文', english: '英语', poem: '古诗' }[S.sb] + ' ' + new Date().toLocaleString('zh-CN', { month: 'numeric', day: 'numeric' });
+    G('svOk').textContent = '保存';
+    G('svOk').removeAttribute('disabled');
+    SD.classList.add('on');
+    clearTimeout(_svTimer);
+    _svTimer = setTimeout(function () { SD.classList.remove('on'); }, 30000);
+  });
+  G('svOk').addEventListener('click', function () {
+    var btn = this;
+    var n = (SN.value.trim() || '未命名').slice(0, 40);
+    var t = I.value.trim();
+    if (!t) return;
+    btn.textContent = '保存中...';
+    btn.setAttribute('disabled', 'disabled');
+    try {
+      // 只保存当前条目涉及的释义，避免整份词典被写入历史导致超容量。
+      var used = {};
+      splitInputLines(t, S.sb).forEach(function (w) {
+        var k = normalizeDictKey(w);
+        if (k && S.mn[k]) used[k] = S.mn[k];
+      });
+      var mn = {};
+      Object.keys(used).slice(0, CFG.historyMnMax).forEach(function (k) { mn[k] = used[k]; });
+      var h = getHistory();
+      h.unshift({ name: n, sb: S.sb, text: t, mn: mn, time: Date.now() });
+      if (h.length > CFG.historyMax) h = h.slice(0, CFG.historyMax);
+      if (setHistory(h)) {
+        btn.textContent = '已保存';
+        SD.classList.remove('on');
+        rHst();
+        toast('已保存：' + n);
+      }
+    } catch (e) {
+      toast('保存失败，请重试');
+    } finally {
+      setTimeout(function () {
+        btn.textContent = '保存';
+        btn.removeAttribute('disabled');
+      }, 300);
+    }
+  });
+  function closeSaveDialog() {
+    SD.classList.remove('on');
+    clearTimeout(_svTimer);
+    _svTimer = null;
+  }
+  G('svCancel').addEventListener('click', closeSaveDialog);
+  SD.addEventListener('click', function (e) { if (e.target === SD) closeSaveDialog(); });
+  SN.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') G('svOk').click();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && SD.classList.contains('on')) closeSaveDialog();
+  });
+
+  G('clearBtn').addEventListener('click', async function () {
+    if (!I.value.trim()) { toast('已经是空的'); return; }
+    var ok = await askConfirm('确定清空输入框内容吗？');
+    if (!ok) return;
+    // Drop only this tab's cached meanings; other tabs keep their own.
+    parseInputItems().forEach(function (x) {
+      var k = normalizeDictKey(x.text);
+      if (k) delete S.mn[k];
+    });
+    I.value = '';
+    S.drafts[S.sb] = '';
+    clearLookupResult();
+    clearPoemPanel();
+    updMeta();
+    toast('已清空');
+  });
+
+  G('clearHistoryBtn').addEventListener('click', async function () {
+    if (!getHistory().length) { toast('历史已为空'); return; }
+    var ok = await askConfirm('确定清空全部历史吗？');
+    if (!ok) return;
+    _safeLocalRemove(LC.hst);
+    rHst();
+    toast('历史已清空');
+  });
+
+  G('cfCancel').addEventListener('click', function () { closeConfirm(false); });
+  G('cfOk').addEventListener('click', function () { closeConfirm(true); });
+  CD.addEventListener('click', function (e) {
+    if (e.target === CD) closeConfirm(false);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeConfirm(false);
+  });
+
+  I.addEventListener('input', updMeta);
+  I.addEventListener('blur', function () { autoFormatInput(true); });
+  I.addEventListener('paste', function () {
+    setTimeout(function () { autoFormatInput(true); }, 0);
+  });
+
+  G('startBtn').addEventListener('click', async function () {
+    autoFormatInput(true);
+    var items = parseInputItems();
+    if (!items.length) { toast('请先输入听写内容'); return; }
+    if (S.sb === 'english') {
+      var texts = items.map(function (x) { return x.text; });
+      await fetchSpelling(texts);
+      var issues = spellingIssues(texts);
+      if (issues.length) {
+        var list = issues.slice(0, 4).map(function (it) {
+          return it.word + ' → ' + it.suggestion;
+        }).join('、');
+        var ok = await askConfirm(
+          '发现 ' + issues.length + ' 个疑似拼写错误：' + list +
+          (issues.length > 4 ? ' 等' : '') + '。建议先点「查词」修正。仍要开始听写吗？'
+        );
+        if (!ok) { toast('已取消，请先修正拼写'); return; }
+      }
+    }
+    if (S.sb === 'poem') {
+      var titles = items.map(function (x) { return x.text; });
+      var titleOnly = titles.length > 0 && titles.every(looksLikePoemTitle);
+      if (titleOnly) {
+        var okFetch = await fetchPoems(titles);
+        if (okFetch === false) {
+          toast('诗句库暂时不可用，请直接粘贴诗句');
+          return;
+        }
+        var resolved = [];
+        var missing = [];
+        titles.forEach(function (t) {
+          var lines = poemLines(t);
+          if (lines && lines.length) {
+            lines.forEach(function (line) { resolved.push({ text: line, mn: '' }); });
+          } else {
+            missing.push(t);
+          }
+        });
+        if (missing.length) {
+          renderPoemPanel(titles);
+          toast('未找到：' + missing.slice(0, 3).join('、') + (missing.length > 3 ? ' 等' : ''));
+          return;
+        }
+        items = resolved;
+      }
+    }
+    S.it = items;
+    S.ci = 0;
+    restartFromCurrent();
+  });
+
+  G('playBtn').addEventListener('click', function () {
+    if (!S.it.length) return;
+    if (S.awaitManual) {
+      S.awaitManual = false;
+      S.ci += 1;
+      if (S.ci >= S.it.length) { sEnd(); return; }
+      restartFromCurrent();
+      return;
+    }
+    if (!S.running) {
+      restartFromCurrent();
+      return;
+    }
+    if (!S.paused) {
+      S.paused = true;
+      setPlayBtn(true);
+      stopPlayback();
+      DST.textContent = '已暂停';
+      return;
+    }
+    S.paused = false;
+    setPlayBtn(false);
+    DST.textContent = '继续中...';
+  });
+
+  G('prevBtn').addEventListener('click', function () {
+    if (!S.it.length) return;
+    S.ci = Math.max(0, S.ci - 1);
+    restartFromCurrent();
+  });
+
+  G('nextBtn').addEventListener('click', function () {
+    if (!S.it.length) return;
+    S.ci = Math.min(S.it.length - 1, S.ci + 1);
+    restartFromCurrent();
+  });
+
+  G('rptBtn').addEventListener('click', function () {
+    if (!S.it.length) return;
+    restartFromCurrent();
+  });
+
+  G('exitBtn').addEventListener('click', function () {
+    cancelRun();
+    sScr('hm');
+  });
+
+  G('endBack').addEventListener('click', function () {
+    cancelRun();
+    sScr('hm');
+  });
+
+  G('endAgain').addEventListener('click', function () {
+    if (!S.it.length) return;
+    S.ci = 0;
+    sScr('dc');
+    restartFromCurrent();
+  });
+
+  ['prevBtn', 'playBtn', 'nextBtn', 'rptBtn', 'exitBtn', 'endAgain', 'endBack'].forEach(function (id) {
+    var el = G(id);
+    if (!el) return;
+    el.addEventListener('touchend', function (e) {
+      e.preventDefault();
+      this.click();
+    }, { passive: false });
+  });
+}
+
+enhanceA11y();
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden && S.running && !S.paused && !S.awaitManual) {
+    S.paused = true;
+    setPlayBtn(true);
+    stopPlayback();
+    DST.textContent = '已暂停（切到后台）';
+  }
+});
+
+window.speechSynthesis.onvoiceschanged = ldV;
+ldV();
+loadSettings();
+loadLocalDict();
+applySettingUI();
+bindEvents();
+switchTab('chinese');
+rHst();
+updMeta();
+document.addEventListener('touchstart', function () { window.speechSynthesis.getVoices(); }, { once: true });
+
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('/sw.js').catch(function () {});
+  });
+}
+</script></body></html>

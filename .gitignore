@@ -1,0 +1,18 @@
+# 生成物 / 大型数据（用脚本重建，不进仓库）
+poems.db
+t2s.json
+.poems_cache/
+icon-1024.png.tmp
+__pycache__/
+*.pyc
+
+# 本地词表（来源与许可见 README「数据与许可」，用 tools/make_wordlist.py 生成）
+wordlist.txt
+
+# 部署/备份
+backup-*/
+*.log
+.DS_Store
+
+# 部署便签（内容已并入 README.md）
+README.txt
