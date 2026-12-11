@@ -20,8 +20,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","H
 /* 主屏幕安装后没有浏览器外壳：按钮统一去掉长按菜单与双击缩放 */
 .b,.o,.dbn,.bx,.tb>div,.hi,.hb,.pw,.dtag{touch-action:manipulation;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .lr,.delist,.hl{-webkit-overflow-scrolling:touch}
-.szc{display:flex;align-items:center;gap:8px;margin:10px 0;flex-wrap:wrap}
-.szc select{flex:1 1 112px;padding:8px 10px;border:1.5px solid #dfe3ec;border-radius:8px;font-size:15px;font-family:inherit;background:#fff;color:#1d1d1f;-webkit-appearance:none;appearance:none}
+.szc{display:flex;align-items:center;gap:8px;margin:10px 0 6px}
+/* min-width:0 让两个下拉真的能等分；否则内容（「四年级下册」）会把行撑出屏幕 */
+.szc select{flex:1 1 0;min-width:0;padding:8px 10px;border:1.5px solid #dfe3ec;border-radius:8px;font-size:15px;font-family:inherit;background:#fff;color:#1d1d1f;-webkit-appearance:none;appearance:none}
+.szm{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 6px}
+.szm-t{flex:1 1 0;min-width:0;font-size:13px;color:#6b7280;line-height:1.4}
+/* 面板内所有 .b 被统一刷成主色，这里把「重抽」降回次要，只留一个主动作 */
+#szRoll{flex:0 0 auto;padding:7px 12px;font-size:14px;background:#fff;color:#0a84ff;border:1.5px solid #cfe1ff;font-weight:500}
 .szto{font-size:14px;color:#8a8f9c}
 .szw{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
 .sz-chip{display:inline-flex;align-items:center;gap:5px;padding:6px 9px;border:1px solid #dfe3ec;border-radius:8px;background:#fff;font-size:15px;line-height:1.4}
@@ -142,12 +147,14 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
   <div class="lk" id="sz">
     <div class="b" id="szBtn">🅰 生字听写</div>
     <div class="szb" id="szBody">
-      <div class="sum" id="szSum"></div>
       <div class="szc" id="szCfg">
-        <select id="szFrom" aria-label="起始年级"></select>
+        <select id="szFrom" aria-label="起始册"></select>
         <span class="szto">至</span>
-        <select id="szTo" aria-label="结束年级"></select>
-        <div class="b b-s" id="szRoll">重抽</div>
+        <select id="szTo" aria-label="结束册"></select>
+      </div>
+      <div class="szm">
+        <span class="szm-t" id="szSum"></span>
+        <div class="b" id="szRoll">重抽</div>
       </div>
       <div class="szw" id="szList"></div>
       <div class="sza">
@@ -268,11 +275,13 @@ var RUN_ID = 0;
 var PLAY_GEN = 0;
 
 // 生字听写：按学期（册）抽词，数据来自 ciyu.json
-var SZ = { from: 3, to: 6, items: [], recent: [] };
+var SZ = { from: '三上', to: '六下', items: [], recent: [] };
 var SZ_KEY = 'dict_shengzi_v1';
 var SZ_N = 10;
 var CIYU = null;
 var CN_NUM = { 2: '二', 3: '三', 4: '四', 5: '五', 6: '六' };
+// 按册选范围：学期是独立维度，不能靠「几年级到几年级」隐含带过。
+var SZ_BOOKS = ['二上', '二下', '三上', '三下', '四上', '四下', '五上', '五下', '六上', '六下'];
 var TTIM = null;
 var BZ = null, BE = null;
 var dictAudio = null;
@@ -427,15 +436,36 @@ function pickWords(books, n, recent) {
   return shuffle(out).slice(0, n);
 }
 
+function bookIndex(name) {
+  return SZ_BOOKS.indexOf(String(name == null ? '' : name));
+}
+
+function bookLabel(name) {
+  var n = String(name == null ? '' : name);
+  if (n.length < 2) return n;
+  // 册名自带年级汉字（「三上」），不能拿数字键去查 CN_NUM
+  return n.charAt(0) + '年级' + n.charAt(1) + '册';
+}
+
+// 旧版本存的是年级数字（3~6），迁移成上下册区间；顺序颠倒时把结束夹到开始。
+function normBookRange(from, to) {
+  var f = from, t = to;
+  if (typeof f === 'number') f = (CN_NUM[f] || '三') + '上';
+  if (typeof t === 'number') t = (CN_NUM[t] || '六') + '下';
+  var fi = bookIndex(f), ti = bookIndex(t);
+  if (fi < 0) fi = 2;                      // 缺省起点：三上
+  if (ti < 0) ti = SZ_BOOKS.length - 1;    // 缺省终点：六下
+  if (ti < fi) ti = fi;
+  return { from: SZ_BOOKS[fi], to: SZ_BOOKS[ti] };
+}
+
 function szBooksFor(from, to, books) {
-  var out = [];
-  for (var g = from; g <= to; g++) {
-    ['上', '下'].forEach(function (t) {
-      var name = (CN_NUM[g] || '') + t;
-      if (books[name]) out.push(name);
-    });
-  }
-  return out;
+  var fi = bookIndex(from), ti = bookIndex(to);
+  if (fi < 0) fi = 0;
+  if (ti < fi) ti = fi;
+  return SZ_BOOKS.slice(fi, ti + 1).filter(function (name) {
+    return books && books[name] && books[name].length;
+  });
 }
 
 function speechTimeoutMs(text, rate) {
@@ -1407,9 +1437,9 @@ function szLoadCfg() {
   try {
     var c = JSON.parse(localStorage.getItem(SZ_KEY) || 'null');
     if (c) {
-      SZ.from = _clampInt(c.from, 2, 6, 3);
-      SZ.to = _clampInt(c.to, 2, 6, 6);
-      if (SZ.to < SZ.from) SZ.to = SZ.from;
+      var range = normBookRange(c.from, c.to);
+      SZ.from = range.from;
+      SZ.to = range.to;
       SZ.recent = Array.isArray(c.recent) ? c.recent.slice(-30) : [];
     }
   } catch (e) {}
@@ -1471,7 +1501,8 @@ function szRender() {
 
 // 范围与数量如实报数：池子不够 10 个时不能声称「本轮 10 个」。
 function szSummary(from, to, total, picked) {
-  return from + '–' + to + ' 年级 · 共 ' + total + ' 个词 · 本轮 ' + picked + ' 个';
+  // 窄屏要和「重抽」同排放下，单位只写一次
+  return from + '–' + to + ' · ' + total + ' 词 · 本轮 ' + picked + ' 个';
 }
 
 function szUpdateSum(counts) {
@@ -1541,15 +1572,15 @@ function szFillSelectors() {
   var from = G('szFrom'), to = G('szTo');
   [from, to].forEach(function (sel) {
     sel.textContent = '';
-    [2, 3, 4, 5, 6].forEach(function (g) {
+    SZ_BOOKS.forEach(function (name) {
       var o = document.createElement('option');
-      o.value = String(g);
-      o.textContent = CN_NUM[g] + '年级';
+      o.value = name;
+      o.textContent = bookLabel(name);
       sel.appendChild(o);
     });
   });
-  from.value = String(SZ.from);
-  to.value = String(SZ.to);
+  from.value = SZ.from;
+  to.value = SZ.to;
 }
 
 function fetchPoems(titles) {
@@ -1841,14 +1872,20 @@ function bindEvents() {
     toast('已收起生字表，改用输入框听写');
   });
   G('szFrom').addEventListener('change', function () {
-    SZ.from = parseInt(this.value, 10) || 3;
-    if (SZ.to < SZ.from) { SZ.to = SZ.from; G('szTo').value = String(SZ.to); }
+    var r = normBookRange(this.value, SZ.to);
+    SZ.from = r.from;
+    SZ.to = r.to;
+    G('szFrom').value = SZ.from;
+    G('szTo').value = SZ.to;
     szSaveCfg();
     szRoll();
   });
   G('szTo').addEventListener('change', function () {
-    SZ.to = parseInt(this.value, 10) || 6;
-    if (SZ.from > SZ.to) { SZ.from = SZ.to; G('szFrom').value = String(SZ.from); }
+    var r = normBookRange(SZ.from, this.value);
+    SZ.from = r.from;
+    SZ.to = r.to;
+    G('szFrom').value = SZ.from;
+    G('szTo').value = SZ.to;
     szSaveCfg();
     szRoll();
   });

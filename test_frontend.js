@@ -327,8 +327,8 @@ describe('shengzi panel does not compete with the main start button', () => {
 
 describe('shengzi summary wording', () => {
   test('reports the real picked count', () => {
-    assert.equal(sandbox.szSummary(3, 6, 1694, 10), '3–6 年级 · 共 1694 个词 · 本轮 10 个');
-    assert.equal(sandbox.szSummary(2, 2, 380, 7), '2–2 年级 · 共 380 个词 · 本轮 7 个');
+    assert.equal(sandbox.szSummary('三上', '六下', 1694, 10), '三上–六下 · 1694 词 · 本轮 10 个');
+    assert.equal(sandbox.szSummary('二上', '二下', 596, 7), '二上–二下 · 596 词 · 本轮 7 个');
   });
 });
 
@@ -369,9 +369,38 @@ describe('word picking for dictation', () => {
     eq(sandbox.pickWords(null, 10, []), []);
   });
 
-  test('maps grade range to textbook volumes', () => {
-    const names = sandbox.szBooksFor(3, 4, { '三上': [], '三下': [], '四上': [], '四下': [], '五上': [] });
-    eq(names, ['三上', '三下', '四上', '四下']);
+  test('a book range covers exactly the volumes in between', () => {
+    const books = { '三上': ['a'], '三下': ['b'], '四上': ['c'], '四下': ['d'], '五上': ['e'] };
+    eq(sandbox.szBooksFor('三上', '四下', books), ['三上', '三下', '四上', '四下']);
+    eq(sandbox.szBooksFor('五上', '五上', books), ['五上'], '单册也能精确命中');
+  });
+
+  test('semesters are selectable independently', () => {
+    const books = { '三上': ['a'], '三下': ['b'] };
+    eq(sandbox.szBooksFor('三上', '三上', books), ['三上'], '只选上册时不含下册');
+    eq(sandbox.szBooksFor('三下', '三下', books), ['三下'], '只选下册时不含上册');
+  });
+
+  test('volumes without words are skipped', () => {
+    const books = { '三上': ['a'], '三下': [], '四上': ['c'] };
+    eq(sandbox.szBooksFor('三上', '四上', books), ['三上', '四上']);
+  });
+
+  test('legacy numeric range migrates to a semester range', () => {
+    eq(sandbox.normBookRange(3, 6), { from: '三上', to: '六下' });
+    eq(sandbox.normBookRange(4, 4), { from: '四上', to: '四下' });
+  });
+
+  test('reversed or unknown ranges collapse sanely', () => {
+    eq(sandbox.normBookRange('四下', '三上'), { from: '四下', to: '四下' });
+    eq(sandbox.normBookRange('', ''), { from: '三上', to: '六下' });
+    eq(sandbox.normBookRange('七年级上', '六下'), { from: '三上', to: '六下' });
+  });
+
+  test('book labels read as textbook volume names', () => {
+    assert.equal(sandbox.bookLabel('三上'), '三年级上册');
+    assert.equal(sandbox.bookLabel('六下'), '六年级下册');
+    assert.equal(sandbox.bookLabel(''), '');
   });
 });
 
