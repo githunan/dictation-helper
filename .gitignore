@@ -16,3 +16,6 @@ backup-*/
 
 # 部署便签（内容已并入 README.md）
 README.txt
+
+# 可选依赖：微软神经语音（15MB，pip install --target vendor edge-tts）
+vendor/

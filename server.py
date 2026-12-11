@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 
+import asyncio
 import http.server
 import concurrent.futures
 import json
+import sys
 import urllib.request
 import urllib.parse
 import os
@@ -56,6 +58,21 @@ TTS_CACHE_TTL = 60 * 60 * 24 * 7
 TTS_CACHE_MAX = 400
 TTS_TEXT_MAX_LEN = 200
 TTS_TIMEOUT = 10
+
+# 换引擎后旧音频不能继续发：缓存键带上引擎版本号。
+TTS_ENGINE_TAG = "v2"
+TTS_SYNTH_TIMEOUT = 6
+TTS_SYNTH_RETRY_TIMEOUT = 4
+# 降级到备用音源的音频只缓存 10 分钟：edge 恢复后能自动换回同一音色，
+# 否则一个词会在 7 天里固定成另一种声音。
+TTS_DEGRADED_TTL = 600
+
+# 微软神经语音（可选依赖）：词典发音是逐字等时的机械朗读，两字词固定 0.65s，
+# 且对部分词直接失败（「高傲」返回 500），会让同一批听写里混进不同音色。
+EDGE_VOICE_ZH = os.environ.get("DICT_TTS_VOICE_ZH", "zh-CN-XiaoxiaoNeural")
+EDGE_VOICE_EN = os.environ.get("DICT_TTS_VOICE_EN", "en-US-JennyNeural")
+_EDGE_TTS = None  # None=未探测，False=不可用，模块=可用
+_TTS_SOURCE = threading.local()
 TTS_INFLIGHT_WAIT = 12
 
 # Per-client sliding window; a dictation of 30 words x 2 repeats needs ~60 TTS
@@ -329,6 +346,7 @@ class DictationHandler(http.server.SimpleHTTPRequestHandler):
             "uptime": int(time.time() - STARTED_AT),
             "lookup_cache": len(LOOKUP_CACHE),
             "tts_cache": len(TTS_CACHE),
+            "tts_engine": ("edge" if _edge_tts_module() else "http"),
             "lookup_pending": LOOKUP_EXECUTOR._work_queue.qsize(),
             "spell_words": len(get_speller().words),
             "poems": get_poem_store().count,
@@ -509,7 +527,7 @@ class DictationHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json({"error": "text too long"}, code=400)
             return
 
-        key = (lang, text)
+        key = (TTS_ENGINE_TAG, lang, text)
         audio = _tts_cache_get(key)
         if audio is None:
             event, leader = _tts_fetch_once(text, lang, key)
@@ -517,7 +535,9 @@ class DictationHandler(http.server.SimpleHTTPRequestHandler):
                 try:
                     fetched = _fetch_tts(text, lang)
                     if fetched:
-                        _tts_cache_set(key, fetched)
+                        # 备用音源的结果不长期缓存，避免音色被锁死
+                        ttl = None if _source_of_last_synthesis() == "edge" else TTS_DEGRADED_TTL
+                        _tts_cache_set(key, fetched, ttl)
                 finally:
                     with TTS_INFLIGHT_LOCK:
                         TTS_INFLIGHT.pop(key, None)
@@ -594,20 +614,97 @@ def _http_get_json(url, timeout=8):
         return json.loads(raw)
 
 
+def _mark_source(name):
+    _TTS_SOURCE.name = name
+
+
+def _source_of_last_synthesis():
+    return getattr(_TTS_SOURCE, "name", "http")
+
+
+def _edge_tts_module():
+    """Load edge-tts from ./vendor if present; degrade quietly when missing."""
+    global _EDGE_TTS
+    if _EDGE_TTS is not None:
+        return _EDGE_TTS
+    vendor = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor")
+    if os.path.isdir(vendor) and vendor not in sys.path:
+        sys.path.insert(0, vendor)
+    try:
+        import edge_tts  # type: ignore
+        _EDGE_TTS = edge_tts
+    except Exception:
+        LOG.info("edge-tts unavailable, falling back to http tts sources")
+        _EDGE_TTS = False
+    return _EDGE_TTS
+
+
+def _is_mp3(data):
+    return len(data) >= 500 and (data[:3] == b"ID3" or data[:2] in
+                                 (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2", b"\xff\xfa"))
+
+
+def _tts_edge(text, voice):
+    """Synthesise with the neural voice; None when unavailable or too slow."""
+    mod = _edge_tts_module()
+    if not mod:
+        return None
+
+    async def synth():
+        buf = bytearray()
+        async for chunk in mod.Communicate(text, voice).stream():
+            if chunk.get("type") == "audio":
+                buf.extend(chunk["data"])
+        return bytes(buf)
+
+    started = time.monotonic()
+    last_error = None
+    for attempt, timeout in enumerate((TTS_SYNTH_TIMEOUT, TTS_SYNTH_RETRY_TIMEOUT)):
+        try:
+            data = asyncio.run(asyncio.wait_for(synth(), timeout=timeout))
+        except Exception as e:
+            last_error = e
+            LOG.warning("edge-tts attempt#%d failed %.2fs: %s (%s)", attempt + 1,
+                        time.monotonic() - started, _log_safe(text, 30), e)
+            continue
+        if not _is_mp3(data):
+            last_error = "not audio (%dB)" % len(data)
+            LOG.warning("edge-tts attempt#%d returned %dB, not audio: %s",
+                        attempt + 1, len(data), _log_safe(text, 30))
+            continue
+        LOG.info("edge-tts ok %dB %.2fs: %s", len(data), time.monotonic() - started,
+                 _log_safe(text, 30))
+        return data
+    LOG.warning("edge-tts gave up after retry: %s (%s)", _log_safe(text, 30), last_error)
+    return None
+
+
 def _fetch_tts(text, lang):
-    """Fetch MP3 audio from public TTS endpoints; try several sources in order."""
+    """Synthesise MP3, preferring the neural voice and degrading gracefully.
+
+    Source order matters: the youdao dictionary voice reads one character at a
+    time at a fixed pace (every two-character word came out at exactly 0.648s)
+    and answers 500 for some words, which used to drop a single word of a batch
+    onto a different engine - audible as tone jumps inside one dictation.
+    """
     q = urllib.parse.quote(text)
     is_zh = (lang or "").lower().startswith("zh")
+
+    edge = _tts_edge(text, EDGE_VOICE_ZH if is_zh else EDGE_VOICE_EN)
+    if edge:
+        _mark_source("edge")
+        return edge
+
     if is_zh:
         urls = [
-            "https://dict.youdao.com/dictvoice?le=zh&type=2&audio=" + q,
             "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=zh-CN&q=" + q,
+            "https://dict.youdao.com/dictvoice?le=zh&type=2&audio=" + q,
             "https://fanyi.baidu.com/gettts?lan=zh&spd=5&source=web&text=" + q,
         ]
     else:
         urls = [
-            "https://dict.youdao.com/dictvoice?type=2&audio=" + q,
             "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=" + q,
+            "https://dict.youdao.com/dictvoice?type=2&audio=" + q,
         ]
 
     for idx, url in enumerate(urls):
@@ -625,6 +722,7 @@ def _fetch_tts(text, lang):
             if data[:3] == b"ID3" or data[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2", b"\xff\xfa"):
                 LOG.info("tts source#%d ok %dB %.2fs: %s", idx, len(data),
                          time.monotonic() - started, _log_safe(text, 30))
+                _mark_source("http")
                 return data
             LOG.warning("tts source#%d non-audio payload: %s", idx, _log_safe(text, 30))
         except Exception as e:
@@ -638,15 +736,16 @@ def _tts_cache_get(key):
         item = TTS_CACHE.get(key)
         if not item:
             return None
-        if time.time() - item[0] > TTS_CACHE_TTL:
+        ttl = item[2] if len(item) > 2 else TTS_CACHE_TTL
+        if time.time() - item[0] > ttl:
             TTS_CACHE.pop(key, None)
             return None
         return item[1]
 
 
-def _tts_cache_set(key, audio):
+def _tts_cache_set(key, audio, ttl=None):
     with TTS_CACHE_LOCK:
-        TTS_CACHE[key] = (time.time(), audio)
+        TTS_CACHE[key] = (time.time(), audio, ttl or TTS_CACHE_TTL)
         excess = len(TTS_CACHE) - TTS_CACHE_MAX
         if excess <= 0:
             return
@@ -887,6 +986,18 @@ if __name__ == "__main__":
         request_queue_size = REQUEST_QUEUE_SIZE
 
     srv = Server(("0.0.0.0", PORT), DictationHandler)
+
+    def _warm_tts():
+        """Prime the websocket/TLS path so the first dictation word is not slow."""
+        if not _edge_tts_module():
+            return
+        t0 = time.monotonic()
+        if _tts_edge("听写", EDGE_VOICE_ZH):
+            LOG.info("tts warmup ok %.2fs", time.monotonic() - t0)
+        else:
+            LOG.warning("tts warmup failed %.2fs", time.monotonic() - t0)
+
+    threading.Thread(target=_warm_tts, daemon=True).start()
     print("=" * 50)
     print("  听写助手已启动！")
     print("=" * 50)

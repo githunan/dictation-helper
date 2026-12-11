@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dictation-helper-v6';
+const CACHE_NAME = 'dictation-helper-v7';
 const LOOKUP_CACHE_NAME = 'dictation-helper-lookup-v1';
 const LOOKUP_CACHE_MAX = 200;
 

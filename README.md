@@ -68,9 +68,12 @@ sudo apt install wamerican        # Debian/Ubuntu；macOS 自带 /usr/share/dict
 python3 tools/make_wordlist.py
 
 # 2) 可选：构建诗句库（古诗「只输诗名」用，首次需联网下载一次）
-python3 build_poems.py            # 约 34 万首，生成 poems.db（~170MB）
+python3 build_poems.py            # 约 27.5 万首，生成 poems.db（~170MB）
 
-# 3) 启动
+# 3) 可选但强烈建议：朗读用微软神经语音（约 15MB，装到 ./vendor）
+python3 -m pip install --target vendor edge-tts
+
+# 4) 启动
 python3 server.py                 # 默认监听 0.0.0.0:2111
 ```
 
@@ -78,6 +81,7 @@ python3 server.py                 # 默认监听 0.0.0.0:2111
 
 > 没有词表也能跑：拼写检查会静默跳过。
 > 没有 `poems.db` 也能跑：古诗栏退化成「粘贴诗句」模式，`/api/poem` 返回 503。
+> 没有 `vendor/edge-tts` 也能跑：朗读自动降级到 Google / 有道 / 百度。
 
 ### 加到 iPad / iOS 主屏幕
 
@@ -194,6 +198,33 @@ node --test test_frontend.js                                     # 前端 36 项
 
 ---
 
+## 朗读音色
+
+朗读默认走**微软神经语音**（`zh-CN-XiaoxiaoNeural` / `en-US-JennyNeural`），装在 `./vendor`，缺失时自动降级，不影响启动。
+
+```bash
+python3 -m pip install --target vendor edge-tts   # 装完重启服务生效
+```
+
+| 音源 | 顺序 | 实测 |
+|---|---|---|
+| 微软神经语音 | 首选 | 两字词约 1.2 秒，有连读和语调；服务器连续 10 词全部成功 |
+| Google translate_tts | 备用 1 | 约 1.1 秒 |
+| 有道词典发音 | 备用 2 | **逐字等时**，两字词固定 0.648 秒，机械 |
+| 百度翻译 | 备用 3 | 约 1.15 秒 |
+
+`/api/health` 的 `tts_engine` 字段报告当前实际引擎（`edge` 或 `http`）。
+
+换音色（例如男声）：
+
+```bash
+DICT_TTS_VOICE_ZH=zh-CN-YunxiNeural DICT_TTS_VOICE_EN=en-US-GuyNeural python3 server.py
+```
+
+**为什么不再用词典发音**：有道词典音频是逐字等时合成的（每个两字词恰好 0.648 秒），听感是一个字一个字往外蹦；而且它对部分词直接返回 500（例如「高傲」），一旦降级，同一批听写里就会混进另一种音色。现在的策略是：神经语音优先 → 失败重试一次 → 才降级；降级结果只缓存 10 分钟，主音源恢复后自动换回。启动时有一次预热，避免第一个词等太久。
+
+客户端音频 URL 带 `v=v2` 版本号，绕开浏览器 7 天缓存，换音源后不会继续播旧音频。
+
 ## 设计取舍
 
 - **英语只读单词、不读释义**：听写考的是拼写，念出中文会把答案送到孩子耳朵里。
@@ -207,7 +238,7 @@ node --test test_frontend.js                                     # 前端 36 项
 ## 已知限制
 
 - **没有鉴权**，默认监听 `0.0.0.0`，只适合**内网**使用。若要做公网访问，建议前置 Nginx + IP 白名单或加一层 token。
-- 查词与朗读依赖外部服务（有道 / Google / 百度），断网时只有拼写检查与诗句库可用。
+- 查词与朗读依赖外部服务（微软神经语音 / Google / 有道 / 百度），断网时只有拼写检查与诗句库可用。
 - 古诗古音覆盖有限，仅收录教材明确注音且无争议的少数几处。
 - `poems.db` 约 170MB，不入仓库，需要自行构建。
 

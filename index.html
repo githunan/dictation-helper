@@ -704,8 +704,11 @@ function getDA() {
   return dictAudio;
 }
 
+// 换音源后浏览器里缓存的旧音频不能继续播：URL 带版本号，天然绕开 7 天缓存。
+var TTS_VER = 'v2';
+
 function ttsKey(text, lang) {
-  return lang + '|' + text;
+  return TTS_VER + '|' + lang + '|' + text;
 }
 
 // 多音字纠正：只改「读出来的音」，屏幕上的文字与听写内容一字不改。
@@ -730,7 +733,7 @@ function prefetchTTS(text, lang) {
   text = sayTextFor(text);
   var k = ttsKey(text, lang);
   if (TTS_PREFETCH[k]) return TTS_PREFETCH[k];
-  var p = fetch('/api/tts?text=' + encodeURIComponent(text) + '&lang=' + encodeURIComponent(lang))
+  var p = fetch('/api/tts?text=' + encodeURIComponent(text) + '&lang=' + encodeURIComponent(lang) + '&v=' + TTS_VER)
     .then(function (r) {
       var ct = (r.headers.get('content-type') || '').toLowerCase();
       if (!r.ok || ct.indexOf('audio') < 0) throw new Error('tts unavailable');
@@ -894,9 +897,16 @@ async function speak(text, lang) {
   if (gen !== PLAY_GEN || runId !== RUN_ID) return;
   var spoken = sayTextFor(text);
   var blob = null;
+  // 神经语音合成约 1.5 秒；超过 400ms 还没出声就说明在等，给一行提示，
+  // 否则屏幕静止会被当成卡住。
+  var slowTimer = setTimeout(function () {
+    if (gen === PLAY_GEN && runId === RUN_ID && DST) DST.textContent = '准备中…';
+  }, 400);
   try {
     blob = await prefetchTTS(spoken, lang);
   } catch (e) {}
+  clearTimeout(slowTimer);
+  if (DST) DST.textContent = '';
   if (gen !== PLAY_GEN || runId !== RUN_ID) return;
   if (blob) {
     try {

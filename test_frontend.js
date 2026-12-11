@@ -283,6 +283,25 @@ describe('ios home screen packaging', () => {
   });
 });
 
+describe('speech audio is versioned so a new voice actually plays', () => {
+  test('tts requests carry the engine version', () => {
+    assert.ok(/TTS_VER\s*=/.test(html), '需要音源版本常量');
+    assert.ok(html.indexOf("'&v=' + TTS_VER") >= 0,
+      '请求 URL 必须带版本参数，否则浏览器 7 天缓存会继续播旧音色');
+    assert.ok(/\/api\/tts\?text=/.test(html), '确认请求的仍是 /api/tts');
+  });
+
+  test('a slow synthesis shows a waiting hint instead of freezing', () => {
+    assert.ok(html.indexOf("'准备中…'") >= 0, '等待合成时要有可见提示');
+    assert.ok(/setTimeout\(function \(\) \{[\s\S]{0,120}准备中/.test(html), '提示应在短暂延迟后才出现');
+  });
+
+  test('prefetch cache key includes the version', () => {
+    assert.ok(/return TTS_VER \+ '\|' \+ lang \+ '\|' \+ text;/.test(html),
+      '内存缓存键要带版本，避免同一页面里混用新旧音频');
+  });
+});
+
 describe('shengzi panel does not compete with the main start button', () => {
   test('only the main button says 开始听写', () => {
     const hits = (html.match(/>▶ 开始听写</g) || []).length;

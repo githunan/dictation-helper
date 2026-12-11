@@ -146,13 +146,16 @@ class FetchTtsTest(unittest.TestCase):
             urls.append(req.full_url)
             return FakeResp(b"<html>error</html>" if len(urls) == 1 else b"ID3" + b"x" * 600)
 
-        with mock.patch.object(server.urllib.request, "urlopen", fake_urlopen):
+        # 神经语音不可用时才走 HTTP 源；首个源出错后必须换下一个
+        with mock.patch.object(server, "_tts_edge", lambda *a: None), \
+             mock.patch.object(server.urllib.request, "urlopen", fake_urlopen):
             self.assertEqual(server._fetch_tts("你好", "zh-CN"), b"ID3" + b"x" * 600)
-        self.assertIn("le=zh", urls[0])
-        self.assertIn("translate.google.com", urls[1])
+        self.assertIn("translate.google.com", urls[0], "Google 排第一：有道是逐字机械朗读")
+        self.assertIn("le=zh", urls[1])
 
     def test_all_sources_fail(self):
-        with mock.patch.object(server.urllib.request, "urlopen", side_effect=Exception("no net")):
+        with mock.patch.object(server, "_tts_edge", lambda *a: None), \
+             mock.patch.object(server.urllib.request, "urlopen", side_effect=Exception("no net")):
             self.assertIsNone(server._fetch_tts("hello", "en-US"))
 
 
@@ -265,6 +268,127 @@ class PoemEndpointTest(unittest.TestCase):
         stub = self.Stub()
         server.DictationHandler.process_poems(stub, ["静夜思"])
         self.assertEqual(stub.code, 503)
+
+
+class TtsSourceTest(unittest.TestCase):
+    """Speech quality regressions: the dictionary source reads word by word."""
+
+    def test_mp3_detection(self):
+        self.assertTrue(server._is_mp3(b"ID3" + b"\x00" * 600))
+        self.assertTrue(server._is_mp3(b"\xff\xfb" + b"\x00" * 600))
+        self.assertFalse(server._is_mp3(b"{\"error\": 1" + b" " * 600))
+        self.assertFalse(server._is_mp3(b"ID3" + b"\x00" * 10))
+
+    def test_neural_voice_preferred_over_http_sources(self):
+        calls = []
+
+        def fake_edge(text, voice):
+            calls.append(("edge", text, voice))
+            return b"ID3" + b"\x00" * 800
+
+        def no_http(*a, **k):
+            calls.append(("http",))
+            raise AssertionError("不应回退到 HTTP 音源")
+
+        with mock.patch.object(server, "_tts_edge", fake_edge), \
+             mock.patch.object(server.urllib.request, "urlopen", no_http):
+            out = server._fetch_tts("乐趣", "zh-CN")
+        self.assertTrue(server._is_mp3(out))
+        self.assertEqual(calls, [("edge", "乐趣", server.EDGE_VOICE_ZH)])
+
+    def test_falls_back_to_google_when_neural_unavailable(self):
+        seen = []
+
+        class Resp:
+            def __init__(self, data):
+                self._d = data
+            def read(self):
+                return self._d
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        def fake_urlopen(req, timeout=None):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            seen.append(url)
+            if "translate.google" in url:
+                return Resp(b"\xff\xfb" + b"\x00" * 900)
+            raise AssertionError("Google 可用时不该再试其他源")
+
+        with mock.patch.object(server, "_tts_edge", lambda *a: None), \
+             mock.patch.object(server.urllib.request, "urlopen", fake_urlopen):
+            out = server._fetch_tts("乐趣", "zh-CN")
+        self.assertTrue(server._is_mp3(out))
+        self.assertEqual(len(seen), 1)
+        self.assertIn("translate.google", seen[0])
+
+    def test_english_uses_english_voice(self):
+        used = []
+
+        def fake_edge(text, voice):
+            used.append(voice)
+            return b"ID3" + b"\x00" * 800
+
+        with mock.patch.object(server, "_tts_edge", fake_edge):
+            server._fetch_tts("apple", "en-US")
+            server._fetch_tts("乐趣", "zh-CN")
+
+        self.assertEqual(used, [server.EDGE_VOICE_EN, server.EDGE_VOICE_ZH])
+
+    def test_synth_retries_once_before_giving_up(self):
+        """首次建立连接常是最慢的一次，重试能避免整词降级换音色。"""
+        attempts = []
+
+        class FakeCommunicate:
+            def __init__(self, text, voice):
+                pass
+
+            def stream(self):
+                attempts.append(1)
+                if len(attempts) == 1:
+                    async def boom():
+                        raise TimeoutError("slow first connect")
+                        yield  # pragma: no cover
+                    return boom()
+
+                async def ok():
+                    yield {"type": "audio", "data": b"\xff\xfb" + b"\x00" * 700}
+
+                return ok()
+
+        fake_mod = type("M", (), {"Communicate": FakeCommunicate})
+        with mock.patch.object(server, "_edge_tts_module", lambda: fake_mod):
+            out = server._tts_edge("乐趣", server.EDGE_VOICE_ZH)
+        self.assertTrue(server._is_mp3(out))
+        self.assertEqual(len(attempts), 2, "第一次失败后应重试一次再放弃")
+
+    def test_degraded_audio_gets_short_ttl(self):
+        key = ("unit-test", "zh-CN", "降级样本")
+        server._tts_cache_set(key, b"ID3" + b"\x00" * 800, server.TTS_DEGRADED_TTL)
+        base = time.time()
+        with mock.patch.object(server.time, "time", lambda: base + server.TTS_DEGRADED_TTL - 5):
+            self.assertIsNotNone(server._tts_cache_get(key), "10 分钟内仍可用")
+        with mock.patch.object(server.time, "time", lambda: base + server.TTS_DEGRADED_TTL + 5):
+            self.assertIsNone(server._tts_cache_get(key), "过期后应重新合成以便换回原音色")
+
+    def test_normal_audio_keeps_long_ttl(self):
+        key = ("unit-test", "zh-CN", "正常样本")
+        server._tts_cache_set(key, b"ID3" + b"\x00" * 800)
+        base = time.time()
+        with mock.patch.object(server.time, "time", lambda: base + 86400):
+            self.assertIsNotNone(server._tts_cache_get(key), "首选音源结果应长期缓存")
+
+    def test_source_is_recorded_per_synthesis(self):
+        with mock.patch.object(server, "_tts_edge", lambda *a: b"ID3" + b"\x00" * 800):
+            server._fetch_tts("乐趣", "zh-CN")
+        self.assertEqual(server._source_of_last_synthesis(), "edge")
+
+    def test_cache_key_includes_engine_tag(self):
+        self.assertTrue(server.TTS_ENGINE_TAG)
+        import inspect
+        src = inspect.getsource(server.DictationHandler.handle_tts)
+        self.assertIn("TTS_ENGINE_TAG", src, "缓存键必须带引擎标记，否则换引擎后仍发旧音色")
 
 
 class HardeningTest(unittest.TestCase):
