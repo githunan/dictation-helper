@@ -27,6 +27,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","H
 .sz-chip{display:inline-flex;align-items:center;gap:5px;padding:6px 9px;border:1px solid #dfe3ec;border-radius:8px;background:#fff;font-size:15px;line-height:1.4}
 .sz-chip .sw{border:none;background:transparent;color:#8a8f9c;font-size:12px;padding:2px 1px}
 .sz-empty{font-size:14px;color:#8a8f9c;padding:6px 0}
+.szb{display:none}
+.sza{display:flex;gap:8px;margin:12px 0 2px}
+.sza .b{flex:1 1 0;text-align:center}
+/* 面板内的退出动作要弱于「用这组词」：ID 选择器压过 .lk .b 的统一蓝色 */
+#szCancel{background:#fff;color:#5b6270;border:1.5px solid #dfe3ec;font-weight:500}
 .s{max-width:620px;margin:0 auto;padding:calc(22px + var(--sat)) calc(16px + var(--sar)) calc(84px + var(--sab)) calc(16px + var(--sal))}
 .hd{text-align:center;padding:14px 0 14px;font-size:28px;font-weight:700;letter-spacing:0}
 .tb{display:flex;gap:6px;margin:10px 0 14px;padding:4px;background:#eceef3;border:1px solid #dfe2ea;border-radius:10px}
@@ -136,15 +141,20 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
   </div>
   <div class="lk" id="sz">
     <div class="b" id="szBtn">🅰 生字听写</div>
-    <div class="sum" id="szSum"></div>
-    <div class="szc" id="szCfg">
-      <select id="szFrom" aria-label="起始年级"></select>
-      <span class="szto">至</span>
-      <select id="szTo" aria-label="结束年级"></select>
-      <div class="b b-s" id="szRoll">重抽</div>
+    <div class="szb" id="szBody">
+      <div class="sum" id="szSum"></div>
+      <div class="szc" id="szCfg">
+        <select id="szFrom" aria-label="起始年级"></select>
+        <span class="szto">至</span>
+        <select id="szTo" aria-label="结束年级"></select>
+        <div class="b b-s" id="szRoll">重抽</div>
+      </div>
+      <div class="szw" id="szList"></div>
+      <div class="sza">
+        <div class="b b-s" id="szCancel">✕ 不用了，我手输</div>
+        <div class="b b-p" id="szGo">用这 10 个词</div>
+      </div>
     </div>
-    <div class="szw" id="szList"></div>
-    <div class="ar"><div class="b b-p" id="szGo">▶ 开始听写</div></div>
   </div>
   <div class="lk" id="lk">
     <div class="b" id="lkBtn">🔍 查词</div>
@@ -1422,6 +1432,9 @@ function szSubset(all) {
 function szRender() {
   var list = G('szList');
   list.textContent = '';
+  G('szGo').textContent = SZ.items.length
+    ? '用这 ' + SZ.items.length + ' 个词'
+    : '用这组词';
   if (!SZ.items.length) {
     var empty = document.createElement('div');
     empty.className = 'sz-empty';
@@ -1446,10 +1459,15 @@ function szRender() {
   });
 }
 
+// 范围与数量如实报数：池子不够 10 个时不能声称「本轮 10 个」。
+function szSummary(from, to, total, picked) {
+  return from + '–' + to + ' 年级 · 共 ' + total + ' 个词 · 本轮 ' + picked + ' 个';
+}
+
 function szUpdateSum(counts) {
   var total = 0;
   Object.keys(counts).forEach(function (k) { total += counts[k]; });
-  G('szSum').textContent = SZ.from + '–' + SZ.to + ' 年级 · ' + total + ' 个词 · 本轮 ' + SZ_N + ' 个';
+  G('szSum').textContent = szSummary(SZ.from, SZ.to, total, SZ.items.length);
 }
 
 async function szRoll() {
@@ -1800,13 +1818,18 @@ function bindEvents() {
 
   // 生字听写面板
   G('szBtn').addEventListener('click', async function () {
-    var cfg = G('szCfg');
-    var hidden = cfg.style.display === 'none';
-    cfg.style.display = hidden ? 'flex' : 'none';
-    if (hidden && !SZ.items.length) await szRoll();
+    var body = G('szBody');
+    var expanded = body.style.display === 'block';
+    body.style.display = expanded ? 'none' : 'block';
+    if (!expanded && !SZ.items.length) await szRoll();
   });
   G('szRoll').addEventListener('click', szRoll);
   G('szGo').addEventListener('click', szStart);
+  // 显式退出：收起面板，底部「开始听写」就只认输入框
+  G('szCancel').addEventListener('click', function () {
+    G('szBody').style.display = 'none';
+    toast('已收起生字表，改用输入框听写');
+  });
   G('szFrom').addEventListener('change', function () {
     SZ.from = parseInt(this.value, 10) || 3;
     if (SZ.to < SZ.from) { SZ.to = SZ.from; G('szTo').value = String(SZ.to); }
@@ -1941,7 +1964,12 @@ function bindEvents() {
   G('startBtn').addEventListener('click', async function () {
     autoFormatInput(true);
     var items = parseInputItems();
-    if (!items.length) { toast('请先输入听写内容'); return; }
+    if (!items.length) {
+      toast(SZ.items.length
+        ? '输入框是空的；要用生字表就点上面的「用这 ' + SZ.items.length + ' 个词」'
+        : '请先输入听写内容');
+      return;
+    }
     if (S.sb === 'english') {
       var texts = items.map(function (x) { return x.text; });
       await fetchSpelling(texts);
@@ -2060,7 +2088,7 @@ function bindEvents() {
 
 szLoadCfg();
 szFillSelectors();
-G('szCfg').style.display = 'none';
+G('szBody').style.display = 'none';
 szRender();
 
 enhanceA11y();

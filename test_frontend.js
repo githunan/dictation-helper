@@ -283,6 +283,36 @@ describe('ios home screen packaging', () => {
   });
 });
 
+describe('shengzi panel does not compete with the main start button', () => {
+  test('only the main button says 开始听写', () => {
+    const hits = (html.match(/>▶ 开始听写</g) || []).length;
+    assert.equal(hits, 1, '语文栏只应有一个「开始听写」，面板内改用「用这 N 个词」');
+    assert.ok(html.indexOf('id="startBtn"') > 0);
+  });
+
+  test('panel has a body that can be fully collapsed', () => {
+    assert.ok(/id="szBody"/.test(html), '面板内容需要独立容器，才能整块收起');
+    assert.ok(/\.szb\{display:none\}/.test(html), '面板体默认不占位');
+    assert.ok(/id="szCancel"/.test(html), '需要显式退出入口');
+  });
+
+  test('the pick button reports the real count and is not primary', () => {
+    assert.ok(/SZ\.items\.length\s*\?\s*'用这 '\s*\+\s*SZ\.items\.length/.test(html),
+      '文案应跟随实际抽到的词数');
+    const btn = html.match(/<div class="([^"]*)" id="szGo">/);
+    assert.ok(btn, 'szGo 存在');
+    assert.ok(/b-p/.test(btn[1]), '面板主动作（用这 N 个词）用主色，与底部按钮靠文案区分');
+    assert.ok(/#szCancel\{[^}]*background:#fff/.test(html), '退出按钮需弱化，不能与主动作同色');
+  });
+});
+
+describe('shengzi summary wording', () => {
+  test('reports the real picked count', () => {
+    assert.equal(sandbox.szSummary(3, 6, 1694, 10), '3–6 年级 · 共 1694 个词 · 本轮 10 个');
+    assert.equal(sandbox.szSummary(2, 2, 380, 7), '2–2 年级 · 共 380 个词 · 本轮 7 个');
+  });
+});
+
 describe('word picking for dictation', () => {
   const books = {
     '三上': ['早晨', '穿戴', '鲜艳', '服装', '打扮'],
