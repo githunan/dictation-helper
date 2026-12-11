@@ -9,6 +9,7 @@
 ![Python](https://img.shields.io/badge/python-3.9%2B-3776ab.svg)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
 ![PWA](https://img.shields.io/badge/PWA-iOS%20%2F%20iPadOS-black.svg)
+![Release](https://img.shields.io/github/v/release/githunan/dictation-helper?label=release)
 
 ---
 
@@ -18,8 +19,9 @@
 这个项目是给自家孩子做的，目标是三件事：
 
 1. **打开就能用** —— 加到 iPad / iOS 主屏幕，像原生 App 一样全屏运行。
-2. **读得准** —— 服务端合成音频并缓存，不用浏览器那套时好时坏的语音。
+2. **读得自然** —— 服务端用神经语音合成并缓存，不用浏览器那套时好时坏的语音，也不用「一个字一个字往外蹦」的词典发音。
 3. **只输诗名就能听写古诗** —— 家长不用提前抄诗句。
+4. **不想抄词也行** —— 生字听写按册抽课本词语，选好学期就能开听。
 
 ---
 
@@ -33,7 +35,7 @@
 | **生字听写** | 选起止**册**（二上–六下，学期可独立选），按册分层随机抽 10 个课本词语；单词可换、整组可重抽 |
 | **朗读设置** | 遍数 1–3、间隔 3 秒–2 分钟、语速 慢/中/快、自动/手动逐词 |
 | **拼写检查** | 离线词表 10.2 万词，误拼给出候选词、支持「一键替换」 |
-| **查词** | 有道 / Google / 百度多源，带本地缓存与并发上限 |
+| **查词** | 有道 / Google / dictionaryapi 多源回退，带本地缓存与出站并发上限 |
 | **历史记录** | 最近 10 条，按栏目区分，可命名保存 |
 | **PWA** | 可加到 iOS / iPadOS 主屏幕，全屏无地址栏，已适配刘海与主屏幕指示条 |
 
@@ -43,9 +45,13 @@
 |---|---|
 | ![首页](docs/screenshots/01-home.png) | ![英语](docs/screenshots/02-words.png) |
 
-| 古诗：只输诗名就取到诗句 | 听写完成的收尾页 |
+| 生字听写：按册抽 10 个课本词语 | 古诗：只输诗名就取到诗句 |
 |---|---|
-| ![古诗](docs/screenshots/03-poem.png) | ![完成](docs/screenshots/04-done.png) |
+| ![生字](docs/screenshots/05-shengzi.png) | ![古诗](docs/screenshots/03-poem.png) |
+
+| 听写完成的收尾页 |
+|---|
+| ![完成](docs/screenshots/04-done.png) |
 
 ---
 
@@ -53,10 +59,19 @@
 
 | 文件 | 内容 |
 |---|---|
-| `ciyu.json` | 2–6 年级课本词语表，10 册 2196 词，按册归集（来自按课收录的词语表，剔除课文用词） |
+| `ciyu.json` | 2–6 年级课本词语表，10 册 2196 词，按册归集 |
 | `poems_extra.json` | 71 首课本通行版古诗，优先于语料库版本 |
 
-`ciyu.json` 只按「册」分组、不含课次：原始手册八册版式不统一，课次无法可靠切分，因此不做猜测。
+`ciyu.json` 各册词数：
+
+| 二上 | 二下 | 三上 | 三下 | 四上 | 四下 | 五上 | 五下 | 六上 | 六下 |
+|---|---|---|---|---|---|---|---|---|---|
+| 236 | 266 | 250 | 247 | 238 | 191 | 237 | 141 | 229 | 161 |
+
+两点口径说明：
+
+- **只按「册」分组，不含课次**。原始资料的多册版式不统一（有的册字在页首、有的在块末），课次无法可靠切分，因此不做猜测。
+- **是并集而非单一来源**。两个独立整理各有缺漏（同一册数量相同但重合只有 41%），取并集能互相补齐。只认「词语表」条目，课文里的用词（如「井沿」「八角楼」）不算。
 
 ## 快速开始
 
@@ -97,6 +112,23 @@ python3 server.py                 # 默认监听 0.0.0.0:2111
 
 ---
 
+## 生字听写
+
+不想手打词语时的入口，在语文栏点「🅰 生字听写」。
+
+1. 选**起止册**：二上 → 六下共 10 册，学期可独立选，能精确到单册（如只练「四年级下册」）
+2. 自动抽 10 个课本词语，显示为可点选的标签
+3. 单个词不满意点「换」；整组不满意点「重抽」；改范围会立即按新范围重抽
+4. 点「用这 10 个词」进入听写；想改回手打点「✕ 不用了，我手输」
+
+抽取规则（`pickWords`，纯函数，有单测）：
+
+- **按册分层配额**：用最大余数法把 10 个名额按各册词量比例分配，不会 10 个词全来自同一册
+- **避开最近 30 个已抽词**：范围太小导致不够用时自动降级为「尽力避重」
+- **数量不足**：范围内不足 10 个就全给，并在统计行如实报数
+
+范围与最近抽过的词存在 `localStorage`，下次打开直接抽，不再追问。旧版本存的是「几年级到几年级」的数字，载入时自动迁移成上/下册区间。
+
 ## 架构
 
 ```mermaid
@@ -107,10 +139,11 @@ graph LR
   B --> E[/api/spell/]
   B --> F[/api/poem/]
   B --> G[/api/tts/]
-  D --> D1[(释义缓存<br/>200 条)]
-  D --> X[有道 / Google / 百度]
-  G --> G1[(音频缓存<br/>400 条 / 7 天 / 并发 4)]
-  G --> X
+  B --> H[ciyu.json<br/>2196 词 / 10 册]
+  D --> D1[(释义缓存<br/>600 条)]
+  D --> X[有道 / Google / dictionaryapi]
+  G --> G1[(音频缓存<br/>400 条 / 7 天 / 单飞去重)]
+  G --> G2[微软神经语音<br/>失败则 Google → 有道 → 百度]
   E --> E1[wordlist.txt<br/>10.2 万词]
   F --> F1[(poems.db<br/>27.5 万首)]
 ```
@@ -134,8 +167,9 @@ graph LR
 | `GET` | `/api/lookup?word=apple` | 查词，返回 `{word, meaning, source, via, alternatives}` |
 | `GET/POST` | `/api/spell` | 拼写检查，`{"words": ["aple", ...]}` → `{results: {aple: {status, suggestion, suggestions}}}` |
 | `GET/POST` | `/api/poem` | 按诗名取诗句，`{"titles": ["静夜思"]}` → `{results: [{title, matches: [{title, author, dynasty, lines, src}]}]}` |
-| `GET` | `/api/tts?text=苹果&lang=zh-CN` | 合成音频（`audio/mpeg`），服务端缓存 |
-| `GET` | `/api/health` | 健康检查：词表词数、诗句总数、缓存规模 |
+| `GET` | `/api/tts?text=苹果&lang=zh-CN&v=v2` | 合成音频（`audio/mpeg`），服务端缓存；`v` 只是客户端缓存版本号，服务端忽略 |
+| `GET` | `/api/health` | 健康检查：`spell_words`、`poems`、`tts_engine`（`edge` / `http`）、缓存规模 |
+| `GET` | `/ciyu.json` | 静态词语表（10 册 2196 词），生字听写直接从浏览器取 |
 
 **限流**（单客户端每分钟）：查词 600、拼写 120、诗句 120、朗读 900；超限返回 `429`。
 
@@ -156,10 +190,39 @@ graph LR
 | `maxResultRows` | 300 | 查词结果最多渲染行数 |
 | `spellCacheMax` / `poemCacheMax` | 2000 / 300 | 会话内拼写、诗句缓存上限 |
 | `prefetchMax` | 40 | 音频预取上限 |
+| `SZ_N` | 10 | 生字听写每轮抽取个数 |
+| `SZ_BOOKS` | 二上…六下 | 可选的册顺序表（10 本） |
 
-服务端常量在 `server.py` 顶部：`LOOKUP_MAX_OUTBOUND`（出站并发 4）、`TTS_CACHE_MAX`（400）、`TTS_CACHE_TTL`（7 天）、`RATE_LIMITS`、`CONNECTION_TIMEOUT`（15s）等。
+服务端常量在 `server.py` 顶部：`LOOKUP_MAX_OUTBOUND`（出站并发 4）、`TTS_CACHE_MAX`（400）、`TTS_CACHE_TTL`（7 天）、`TTS_DEGRADED_TTL`（降级音频只缓存 10 分钟）、`TTS_SYNTH_TIMEOUT`（6 秒，失败重试一次）、`RATE_LIMITS`、`CONNECTION_TIMEOUT`（15s）、`EDGE_VOICE_ZH` / `EDGE_VOICE_EN`（可用环境变量覆盖）。
 
 ---
+
+## 朗读音色
+
+朗读默认走**微软神经语音**（`zh-CN-XiaoxiaoNeural` / `en-US-JennyNeural`），装在 `./vendor`，缺失时自动降级，不影响启动。
+
+```bash
+python3 -m pip install --target vendor edge-tts   # 装完重启服务生效
+```
+
+| 音源 | 顺序 | 实测 |
+|---|---|---|
+| 微软神经语音 | 首选 | 两字词约 1.2 秒，有连读和语调；服务器连续 10 词全部成功 |
+| Google translate_tts | 备用 1 | 约 1.1 秒 |
+| 有道词典发音 | 备用 2 | **逐字等时**，两字词固定 0.648 秒，机械 |
+| 百度翻译 | 备用 3 | 约 1.15 秒 |
+
+`/api/health` 的 `tts_engine` 字段报告当前实际引擎（`edge` 或 `http`）。
+
+换音色（例如男声）：
+
+```bash
+DICT_TTS_VOICE_ZH=zh-CN-YunxiNeural DICT_TTS_VOICE_EN=en-US-GuyNeural python3 server.py
+```
+
+**为什么不再用词典发音**：有道词典音频是逐字等时合成的（每个两字词恰好 0.648 秒），听感是一个字一个字往外蹦；而且它对部分词直接返回 500（例如「高傲」），一旦降级，同一批听写里就会混进另一种音色。现在的策略是：神经语音优先 → 失败重试一次 → 才降级；降级结果只缓存 10 分钟，主音源恢复后自动换回。启动时有一次预热，避免第一个词等太久。
+
+客户端音频 URL 带 `v=v2` 版本号，绕开浏览器 7 天缓存，换音源后不会继续播旧音频。
 
 ## 部署（systemd）
 
@@ -191,40 +254,21 @@ journalctl -u dictation-app -f
 ## 测试
 
 ```bash
-python3 -m unittest test_lru test_poems test_server test_spell   # 后端 71 项
-node --test test_frontend.js                                     # 前端 36 项
+python3 -m unittest test_lru test_poems test_server test_spell   # 后端 80 项
+node --test test_frontend.js                                     # 前端 54 项
 ```
 
-覆盖：LRU 淘汰顺序、诗句别名/课本优先/繁简转换/正文去重、接口 200/400/429/503、限流窗口、日志净化、LIKE 转义、拼写误报与漏报、分句规则、PWA 打包要求、朗读链路静态守卫。
+| 测试文件 | 项数 | 覆盖 |
+|---|---|---|
+| `test_poems.py` | 15 | 别名匹配、课本版唯一、繁简转换、正文去重、分句规则 |
+| `test_server.py` | 43 | 接口 200/400/429/500/503、限流窗口、日志净化、LIKE 转义、TTS 音源优先级与重试、降级缓存时长 |
+| `test_spell.py` | 17 | 误报（假阳性）与漏报（假阴性）双向验证 |
+| `test_lru.py` | 5 | 淘汰顺序、空值与假值、容量下限 |
+| `test_frontend.js` | 54 | 输入整理、抽词算法与配额、册范围与迁移、朗读链路静态守卫、PWA 要求、缓存上限、音源版本号 |
+
+最后一类「静态守卫」值得说明：它直接读 `index.html` 源码断言某些行为（例如「全页只能有一处『开始听写』」「脚本里不得再出现 `readMeaning`」「TTS 请求必须带版本号」），用于防止改代码时把这些约定悄悄改回去。
 
 ---
-
-## 朗读音色
-
-朗读默认走**微软神经语音**（`zh-CN-XiaoxiaoNeural` / `en-US-JennyNeural`），装在 `./vendor`，缺失时自动降级，不影响启动。
-
-```bash
-python3 -m pip install --target vendor edge-tts   # 装完重启服务生效
-```
-
-| 音源 | 顺序 | 实测 |
-|---|---|---|
-| 微软神经语音 | 首选 | 两字词约 1.2 秒，有连读和语调；服务器连续 10 词全部成功 |
-| Google translate_tts | 备用 1 | 约 1.1 秒 |
-| 有道词典发音 | 备用 2 | **逐字等时**，两字词固定 0.648 秒，机械 |
-| 百度翻译 | 备用 3 | 约 1.15 秒 |
-
-`/api/health` 的 `tts_engine` 字段报告当前实际引擎（`edge` 或 `http`）。
-
-换音色（例如男声）：
-
-```bash
-DICT_TTS_VOICE_ZH=zh-CN-YunxiNeural DICT_TTS_VOICE_EN=en-US-GuyNeural python3 server.py
-```
-
-**为什么不再用词典发音**：有道词典音频是逐字等时合成的（每个两字词恰好 0.648 秒），听感是一个字一个字往外蹦；而且它对部分词直接返回 500（例如「高傲」），一旦降级，同一批听写里就会混进另一种音色。现在的策略是：神经语音优先 → 失败重试一次 → 才降级；降级结果只缓存 10 分钟，主音源恢复后自动换回。启动时有一次预热，避免第一个词等太久。
-
-客户端音频 URL 带 `v=v2` 版本号，绕开浏览器 7 天缓存，换音源后不会继续播旧音频。
 
 ## 设计取舍
 
@@ -242,6 +286,9 @@ DICT_TTS_VOICE_ZH=zh-CN-YunxiNeural DICT_TTS_VOICE_EN=en-US-GuyNeural python3 se
 - 查词与朗读依赖外部服务（微软神经语音 / Google / 有道 / 百度），断网时只有拼写检查与诗句库可用。
 - 古诗古音覆盖有限，仅收录教材明确注音且无争议的少数几处。
 - `poems.db` 约 170MB，不入仓库，需要自行构建。
+- **词语表是第三方整理**：`ciyu.json` 来自两个公开整理项目的并集，各册 141–266 词，可能与某一版教材的附录页有出入。发现某个词不对时改对应册的数组即可，不需要改代码。
+- **生字听写只按册、不按课**：整理资料的版式不统一，课次无法可靠切分，所以不做猜测。
+- 神经语音依赖微软的在线服务；它不可用时自动降级，音色会变成备用音源。
 
 ---
 
@@ -254,6 +301,10 @@ DICT_TTS_VOICE_ZH=zh-CN-YunxiNeural DICT_TTS_VOICE_EN=en-US-GuyNeural python3 se
 | [chinese-poetry/chinese-poetry](https://github.com/chinese-poetry/chinese-poetry) | 唐诗、宋诗、宋词、诗经语料（`build_poems.py` 下载） | MIT |
 | [BYVoid/OpenCC](https://github.com/BYVoid/OpenCC) | 繁→简转换表（`t2s.json`） | Apache-2.0 |
 | Debian `wamerican` / SCOWL | 英文词表（`tools/make_wordlist.py` 从本机生成，不入仓库） | 见系统包版权说明 |
+| [7jul/yuwen_words](https://github.com/7jul/yuwen_words) | 课本词语表主体（二下～六下） | 见原仓库 |
+| [mairyu520-alt/pinyin-worksheet](https://github.com/mairyu520-alt/pinyin-worksheet) | 二年级上册词语表 | MIT |
+| [Longliveping/yuwen](https://github.com/Longliveping/yuwen) | 早期词语来源（已弃用，仅作交叉校验） | Apache-2.0 |
+| 微软 Edge 神经语音（`edge-tts`） | 朗读音频合成 | 服务条款归微软 |
 | 拼音/释义 | `/api/lookup` 实时查询有道等公开接口 | 归各服务方 |
 
 `poems_extra.json`（71 首课本通行版）由本项目管理，诗作本身属公有领域。
@@ -271,11 +322,15 @@ dictation-helper/
 ├── lru.py                # 小型 LRU 缓存
 ├── build_poems.py        # 构建 poems.db（下载语料 + 繁简转换）
 ├── poems_extra.json      # 课本通行版诗句（优先于语料库）
+├── ciyu.json             # 2–6 年级课本词语表（10 册 2196 词）
 ├── make_icons.py         # 生成应用图标（1024/512/192/180）
 ├── tools/make_wordlist.py# 从系统词表生成 wordlist.txt
 ├── sw.js                 # Service Worker（离线缓存）
 ├── manifest.webmanifest # PWA 清单
 ├── docs/screenshots/     # README 截图
+├── vendor/               # 可选依赖（edge-tts，不入仓库）
+├── LICENSE               # MIT
+├── .gitignore
 └── test_*.py, test_frontend.js
 ```
 
@@ -285,7 +340,7 @@ dictation-helper/
 
 欢迎 issue 与 PR。请保持两条底线：
 
-1. 不引入第三方运行时依赖（Python 标准库 + 原生前端）。
+1. **默认路径保持零依赖**：`python3 server.py` 在没有任何第三方包时也必须能跑起来。可选增强（如 `vendor/edge-tts`）只能做成「装了就用、没装就降级」，不得成为启动前提。
 2. 新增逻辑要有对应测试，`python3 -m unittest` 与 `node --test` 必须全绿。
 
 ## 致谢
