@@ -44,6 +44,7 @@ LOOKUP_TOTAL_TIMEOUT = 14.0
 STATIC_WHITELIST = {
     "/index.html", "/sw.js", "/manifest.webmanifest",
     "/icon-180.png", "/icon-192.png", "/icon-512.png", "/icon-1024.png",
+    "/ciyu.json",
 }
 
 # Server-side TTS: real audio files avoid the choppy browser speech synthesis.

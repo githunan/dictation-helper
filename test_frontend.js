@@ -24,7 +24,17 @@ const sandbox = {
     querySelectorAll: () => [],
     addEventListener() {},
     getElementById: () => ({ style: {}, classList: { add() {}, remove() {}, toggle() {} },
-      textContent: '', value: '', dataset: {}, addEventListener() {}, setAttribute() {} }),
+      textContent: '', value: '', dataset: {}, children: [],
+      addEventListener() {}, setAttribute() {}, removeAttribute() {},
+      appendChild(c) { this.children.push(c); return c; } }),
+    createElement(tag) {
+      return {
+        tagName: String(tag).toUpperCase(), style: {}, dataset: {}, children: [],
+        classList: { add() {}, remove() {}, toggle() {} }, textContent: '',
+        appendChild(c) { this.children.push(c); return c; },
+        addEventListener() {}, setAttribute() {}, removeAttribute() {},
+      };
+    },
   },
   Intl,
   localStorage: {
@@ -270,6 +280,49 @@ describe('ios home screen packaging', () => {
   test('text inputs are at least 16px so iOS does not zoom on focus', () => {
     assert.ok(/\.ib textarea\{[^}]*font-size:17px/.test(html));
     assert.ok(/\.dg input\{[^}]*font-size:16px/.test(html));
+  });
+});
+
+describe('word picking for dictation', () => {
+  const books = {
+    '三上': ['早晨', '穿戴', '鲜艳', '服装', '打扮'],
+    '三下': ['乌黑', '活泼', '春日', '轻风', '吹拂'],
+  };
+
+  test('takes the requested count without duplicates', () => {
+    const out = sandbox.pickWords(books, 6, []);
+    assert.equal(out.length, 6);
+    assert.equal(new Set(out).size, 6);
+    out.forEach((w) => assert.ok(books['三上'].concat(books['三下']).includes(w)));
+  });
+
+  test('spreads picks across books instead of taking one book', () => {
+    const out = sandbox.pickWords(books, 6, []);
+    const a = out.filter((w) => books['三上'].includes(w)).length;
+    const b = out.filter((w) => books['三下'].includes(w)).length;
+    assert.ok(a >= 1 && b >= 1, '两册都应被抽到，实际 ' + a + '/' + b);
+  });
+
+  test('avoids recently used words', () => {
+    const recent = books['三上'].slice(0, 4);
+    const out = sandbox.pickWords(books, 6, recent);
+    recent.forEach((w) => assert.ok(!out.includes(w), w + ' 不应再次出现'));
+  });
+
+  test('returns everything when the pool is smaller than n', () => {
+    const out = sandbox.pickWords({ '二上': ['妈妈', '他们'] }, 10, []);
+    assert.equal(out.length, 2);
+  });
+
+  test('handles empty or missing pools', () => {
+    eq(sandbox.pickWords({}, 10, []), []);
+    eq(sandbox.pickWords({ '二上': [] }, 10, []), []);
+    eq(sandbox.pickWords(null, 10, []), []);
+  });
+
+  test('maps grade range to textbook volumes', () => {
+    const names = sandbox.szBooksFor(3, 4, { '三上': [], '三下': [], '四上': [], '四下': [], '五上': [] });
+    eq(names, ['三上', '三下', '四上', '四下']);
   });
 });
 

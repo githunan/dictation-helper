@@ -20,6 +20,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","H
 /* 主屏幕安装后没有浏览器外壳：按钮统一去掉长按菜单与双击缩放 */
 .b,.o,.dbn,.bx,.tb>div,.hi,.hb,.pw,.dtag{touch-action:manipulation;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .lr,.delist,.hl{-webkit-overflow-scrolling:touch}
+.szc{display:flex;align-items:center;gap:8px;margin:10px 0;flex-wrap:wrap}
+.szc select{flex:1 1 112px;padding:8px 10px;border:1.5px solid #dfe3ec;border-radius:8px;font-size:15px;font-family:inherit;background:#fff;color:#1d1d1f;-webkit-appearance:none;appearance:none}
+.szto{font-size:14px;color:#8a8f9c}
+.szw{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+.sz-chip{display:inline-flex;align-items:center;gap:5px;padding:6px 9px;border:1px solid #dfe3ec;border-radius:8px;background:#fff;font-size:15px;line-height:1.4}
+.sz-chip .sw{border:none;background:transparent;color:#8a8f9c;font-size:12px;padding:2px 1px}
+.sz-empty{font-size:14px;color:#8a8f9c;padding:6px 0}
 .s{max-width:620px;margin:0 auto;padding:calc(22px + var(--sat)) calc(16px + var(--sar)) calc(84px + var(--sab)) calc(16px + var(--sal))}
 .hd{text-align:center;padding:14px 0 14px;font-size:28px;font-weight:700;letter-spacing:0}
 .tb{display:flex;gap:6px;margin:10px 0 14px;padding:4px;background:#eceef3;border:1px solid #dfe2ea;border-radius:10px}
@@ -126,6 +133,18 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
   <div class="ar">
     <div class="b b-s b-warn" id="clearBtn">🧹 清空</div>
     <div class="b b-s" id="svBtn">💾 保存</div>
+  </div>
+  <div class="lk" id="sz">
+    <div class="b" id="szBtn">🅰 生字听写</div>
+    <div class="sum" id="szSum"></div>
+    <div class="szc" id="szCfg">
+      <select id="szFrom" aria-label="起始年级"></select>
+      <span class="szto">至</span>
+      <select id="szTo" aria-label="结束年级"></select>
+      <div class="b b-s" id="szRoll">重抽</div>
+    </div>
+    <div class="szw" id="szList"></div>
+    <div class="ar"><div class="b b-p" id="szGo">▶ 开始听写</div></div>
   </div>
   <div class="lk" id="lk">
     <div class="b" id="lkBtn">🔍 查词</div>
@@ -237,6 +256,13 @@ var SPELL = {};
 
 var RUN_ID = 0;
 var PLAY_GEN = 0;
+
+// 生字听写：按学期（册）抽词，数据来自 ciyu.json
+var SZ = { from: 3, to: 6, items: [], recent: [] };
+var SZ_KEY = 'dict_shengzi_v1';
+var SZ_N = 10;
+var CIYU = null;
+var CN_NUM = { 2: '二', 3: '三', 4: '四', 5: '五', 6: '六' };
 var TTIM = null;
 var BZ = null, BE = null;
 var dictAudio = null;
@@ -326,6 +352,82 @@ function enhanceA11y(root) {
 
 // Timeout budget must scale inversely with playback rate, otherwise slow
 // mode truncates long poems / long Chinese meanings.
+function randInt(n) {
+  if (window.crypto && window.crypto.getRandomValues) {
+    var buf = new Uint32Array(1);
+    window.crypto.getRandomValues(buf);
+    return buf[0] % n;
+  }
+  return Math.floor(Math.random() * n);
+}
+
+function shuffle(arr) {
+  for (var i = arr.length - 1; i > 0; i--) {
+    var j = randInt(i + 1);
+    var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+  }
+  return arr;
+}
+
+// 按册分层配额抽词：册越大配得越多，跳过最近抽过的词。
+function pickWords(books, n, recent) {
+  var names = Object.keys(books || {});
+  if (!names.length) return [];
+  var pools = names.map(function (b) {
+    var list = (books[b] || []).filter(function (w) { return recent.indexOf(w) < 0; });
+    return { name: b, list: shuffle(list.slice()) };
+  });
+  var total = pools.reduce(function (sum, p) { return sum + p.list.length; }, 0);
+  if (!total) return [];
+
+  var quotas = pools.map(function (p) {
+    var exact = n * p.list.length / total;
+    return { pool: p, exact: exact, take: Math.floor(exact) };
+  });
+  var assigned = quotas.reduce(function (sum, q) { return sum + q.take; }, 0);
+  var byRemainder = quotas.slice().sort(function (a, b) {
+    return (b.exact - b.take) - (a.exact - a.take);
+  });
+  for (var i = 0; assigned < n && i < byRemainder.length; i++) {
+    byRemainder[i].take += 1;
+    assigned += 1;
+  }
+
+  var out = [], used = {};
+  quotas.forEach(function (q) {
+    for (var j = 0; j < q.take && j < q.pool.list.length; j++) {
+      var w = q.pool.list[j];
+      if (used[w]) continue;
+      used[w] = 1;
+      out.push(w);
+    }
+  });
+  if (out.length < n) {
+    var rest = [];
+    pools.forEach(function (p) {
+      p.list.forEach(function (w) { if (!used[w]) rest.push(w); });
+    });
+    shuffle(rest);
+    for (var k = 0; k < rest.length && out.length < n; k++) {
+      if (used[rest[k]]) continue;
+      used[rest[k]] = 1;
+      out.push(rest[k]);
+    }
+  }
+  return shuffle(out).slice(0, n);
+}
+
+function szBooksFor(from, to, books) {
+  var out = [];
+  for (var g = from; g <= to; g++) {
+    ['上', '下'].forEach(function (t) {
+      var name = (CN_NUM[g] || '') + t;
+      if (books[name]) out.push(name);
+    });
+  }
+  return out;
+}
+
 function speechTimeoutMs(text, rate) {
   return Math.max(15000, String(text || '').length * 400) / (rate || 1);
 }
@@ -836,6 +938,7 @@ function switchTab(v, presetText) {
   }[sb];
   G('lk').style.display = sb === 'english' ? 'block' : 'none';
   G('lkp').style.display = sb === 'poem' ? 'block' : 'none';
+  G('sz').style.display = sb === 'chinese' ? 'block' : 'none';
   updMeta();
 }
 
@@ -1279,6 +1382,148 @@ function looksLikePoemTitle(text) {
   return !/[。！？，、；：,.!?;:\r\n]/.test(t);
 }
 
+// ---------- 生字听写 ----------
+function szLoadCfg() {
+  try {
+    var c = JSON.parse(localStorage.getItem(SZ_KEY) || 'null');
+    if (c) {
+      SZ.from = _clampInt(c.from, 2, 6, 3);
+      SZ.to = _clampInt(c.to, 2, 6, 6);
+      if (SZ.to < SZ.from) SZ.to = SZ.from;
+      SZ.recent = Array.isArray(c.recent) ? c.recent.slice(-30) : [];
+    }
+  } catch (e) {}
+}
+
+function szSaveCfg() {
+  try {
+    localStorage.setItem(SZ_KEY, JSON.stringify({
+      from: SZ.from, to: SZ.to, recent: SZ.recent.slice(-30)
+    }));
+  } catch (e) {}
+}
+
+async function szPool() {
+  if (CIYU) return CIYU;
+  var r = await fetch('/ciyu.json');
+  if (!r.ok) throw new Error('ciyu ' + r.status);
+  var d = await r.json();
+  CIYU = (d && d.books) || {};
+  return CIYU;
+}
+
+function szSubset(all) {
+  var names = szBooksFor(SZ.from, SZ.to, all);
+  var out = {};
+  names.forEach(function (n) { out[n] = all[n]; });
+  return out;
+}
+
+function szRender() {
+  var list = G('szList');
+  list.textContent = '';
+  if (!SZ.items.length) {
+    var empty = document.createElement('div');
+    empty.className = 'sz-empty';
+    empty.textContent = '选好年级范围，点「重抽」生成 10 个词';
+    list.appendChild(empty);
+    return;
+  }
+  SZ.items.forEach(function (w, i) {
+    var chip = document.createElement('span');
+    chip.className = 'sz-chip';
+    var txt = document.createElement('span');
+    txt.textContent = w;
+    var btn = document.createElement('button');
+    btn.className = 'sw';
+    btn.type = 'button';
+    btn.textContent = '换';
+    btn.setAttribute('aria-label', '换掉「' + w + '」');
+    btn.addEventListener('click', function () { szSwap(i); });
+    chip.appendChild(txt);
+    chip.appendChild(btn);
+    list.appendChild(chip);
+  });
+}
+
+function szUpdateSum(counts) {
+  var total = 0;
+  Object.keys(counts).forEach(function (k) { total += counts[k]; });
+  G('szSum').textContent = SZ.from + '–' + SZ.to + ' 年级 · ' + total + ' 个词 · 本轮 ' + SZ_N + ' 个';
+}
+
+async function szRoll() {
+  var btn = G('szRoll');
+  btn.textContent = '抽取中';
+  try {
+    var all = await szPool();
+    var sub = szSubset(all);
+    if (!Object.keys(sub).length) {
+      toast('词表里没有这个范围，试试 2–6 年级');
+      return;
+    }
+    var counts = {};
+    Object.keys(sub).forEach(function (k) { counts[k] = sub[k].length; });
+    SZ.items = pickWords(sub, SZ_N, SZ.recent);
+    szUpdateSum(counts);
+    szRender();
+    if (!SZ.items.length) toast('这个范围没有可抽的词');
+  } catch (e) {
+    toast('词表加载失败，请确认 ciyu.json 已部署');
+  } finally {
+    btn.textContent = '重抽';
+  }
+}
+
+async function szSwap(index) {
+  if (!SZ.items.length) return;
+  try {
+    var all = await szPool();
+    var sub = szSubset(all);
+    var pool = [];
+    Object.keys(sub).forEach(function (b) {
+      sub[b].forEach(function (w) {
+        if (SZ.items.indexOf(w) < 0 && SZ.recent.indexOf(w) < 0) pool.push(w);
+      });
+    });
+    if (!pool.length) { toast('这个范围没有更多词了'); return; }
+    SZ.items[index] = pool[randInt(pool.length)];
+    szRender();
+  } catch (e) {
+    toast('词表加载失败');
+  }
+}
+
+function szStart() {
+  if (!SZ.items.length) { toast('先点「重抽」生成词表'); return; }
+  SZ.recent = SZ.recent.concat(SZ.items).slice(-30);
+  szSaveCfg();
+  S.it = SZ.items.map(function (w) { return { text: w, mn: '' }; });
+  S.sb = 'chinese';
+  S.ci = 0;
+  S.cr = 0;
+  S.running = false;
+  S.paused = false;
+  S.awaitManual = false;
+  sScr('dc');
+  restartFromCurrent();
+}
+
+function szFillSelectors() {
+  var from = G('szFrom'), to = G('szTo');
+  [from, to].forEach(function (sel) {
+    sel.textContent = '';
+    [2, 3, 4, 5, 6].forEach(function (g) {
+      var o = document.createElement('option');
+      o.value = String(g);
+      o.textContent = CN_NUM[g] + '年级';
+      sel.appendChild(o);
+    });
+  });
+  from.value = String(SZ.from);
+  to.value = String(SZ.to);
+}
+
 function fetchPoems(titles) {
   var uniq = [];
   var seen = {};
@@ -1553,6 +1798,28 @@ function bindEvents() {
 
   G('lkBtn').addEventListener('click', lookupWords);
 
+  // 生字听写面板
+  G('szBtn').addEventListener('click', async function () {
+    var cfg = G('szCfg');
+    var hidden = cfg.style.display === 'none';
+    cfg.style.display = hidden ? 'flex' : 'none';
+    if (hidden && !SZ.items.length) await szRoll();
+  });
+  G('szRoll').addEventListener('click', szRoll);
+  G('szGo').addEventListener('click', szStart);
+  G('szFrom').addEventListener('change', function () {
+    SZ.from = parseInt(this.value, 10) || 3;
+    if (SZ.to < SZ.from) { SZ.to = SZ.from; G('szTo').value = String(SZ.to); }
+    szSaveCfg();
+    szRoll();
+  });
+  G('szTo').addEventListener('change', function () {
+    SZ.to = parseInt(this.value, 10) || 6;
+    if (SZ.from > SZ.to) { SZ.from = SZ.to; G('szFrom').value = String(SZ.from); }
+    szSaveCfg();
+    szRoll();
+  });
+
   G('lkpBtn').addEventListener('click', async function () {
     var btn = G('lkpBtn');
     var titles = parseInputItems().map(function (x) { return x.text; });
@@ -1790,6 +2057,11 @@ function bindEvents() {
     }, { passive: false });
   });
 }
+
+szLoadCfg();
+szFillSelectors();
+G('szCfg').style.display = 'none';
+szRender();
 
 enhanceA11y();
 document.addEventListener('visibilitychange', function () {
