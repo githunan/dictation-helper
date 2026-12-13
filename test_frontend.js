@@ -283,6 +283,60 @@ describe('ios home screen packaging', () => {
   });
 });
 
+describe('history is scoped to its own tab', () => {
+  const items = [
+    { name: '英语 12/13', sb: 'english', text: 'apple\nbanana', time: 1 },
+    { name: '静夜思', sb: 'poem', text: '静夜思', time: 2 },
+    { name: '苹果 等 2 个词语', sb: 'chinese', text: '苹果\n香蕉', time: 3 },
+  ];
+
+  test('filters by subject and keeps the original index', () => {
+    eq(sandbox.historyOfSubject(items, 'english').map((r) => r.index), [0]);
+    eq(sandbox.historyOfSubject(items, 'poem').map((r) => r.index), [1]);
+    eq(sandbox.historyOfSubject(items, 'chinese').map((r) => r.index), [2]);
+    eq(sandbox.historyOfSubject(items, 'unknown'), [], '没有条目的栏目返回空');
+  });
+
+  test('deleting by that index hits the intended record', () => {
+    const mine = sandbox.historyOfSubject(items, 'chinese');
+    const copy = items.slice();
+    copy.splice(mine[0].index, 1);
+    eq(copy.map((x) => x.sb), ['english', 'poem'], '删的是语文那条，不能误删别的栏目');
+  });
+
+  test('legacy 「栏目 + 日期」 names show a content summary instead', () => {
+    assert.equal(sandbox.historyTitle(items[0]), 'apple 等 2 个单词');
+    assert.equal(sandbox.historyTitle(items[2]), '苹果 等 2 个词语');
+  });
+
+  test('names typed by the user are kept as-is', () => {
+    assert.equal(sandbox.historyTitle({ name: '第一单元', sb: 'chinese', text: '苹果' }), '第一单元');
+    assert.equal(sandbox.historyTitle({ name: '  ', sb: 'chinese', text: '苹果' }), '苹果', '空名回落为内容摘要');
+  });
+
+  test('summary drops the count when there is only one entry', () => {
+    assert.equal(sandbox.historySummary({ sb: 'chinese', text: '苹果' }), '苹果');
+    assert.equal(sandbox.historySummary({ sb: 'poem', text: '静夜思\n春晓' }), '静夜思 等 2 句');
+    assert.equal(sandbox.historySummary({ sb: 'chinese', text: '' }), '未命名');
+  });
+
+  test('legacy name detection does not swallow custom names', () => {
+    assert.ok(sandbox.isLegacyHistoryName('英语 12/13'));
+    assert.ok(sandbox.isLegacyHistoryName('古诗 1/2'));
+    assert.ok(!sandbox.isLegacyHistoryName('英语单词 12/13'));
+    assert.ok(!sandbox.isLegacyHistoryName('第一单元'));
+  });
+
+  test('each subject trims independently', () => {
+    const many = [];
+    for (let i = 0; i < 4; i++) many.push({ sb: 'english', text: 'w' + i });
+    many.push({ sb: 'chinese', text: '苹果' });
+    const out = sandbox.trimHistoryBySubject(many, 'english', 2);
+    assert.equal(out.length, 3, '英语留 2 条 + 语文 1 条');
+    assert.equal(out.filter((x) => x.sb === 'chinese').length, 1);
+  });
+});
+
 describe('speech audio is versioned so a new voice actually plays', () => {
   test('tts requests carry the engine version', () => {
     assert.ok(/TTS_VER\s*=/.test(html), '需要音源版本常量');

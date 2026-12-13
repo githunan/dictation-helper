@@ -88,6 +88,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
 .hb{padding:8px 12px;min-height:40px;border-radius:8px;border:1.5px solid #dfe3ec;background:#fff;font-size:13px;color:#666}
 .hl{display:flex;flex-direction:column;gap:6px}
 .hi{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:8px;background:#f7f8fb;border:1px solid #e6e9f1;font-size:14px}
+.hi-l{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hi-w{flex:0 0 auto;display:flex;align-items:center;gap:8px;margin-left:8px}
 .hi-d{border:0;background:transparent;color:#8a90a0;font-size:18px;line-height:1;padding:0 2px}
 .he{color:#8a90a0;text-align:center;padding:20px 0}
 .ol{display:none;position:fixed;inset:0;background:rgba(0,0,0,.34);backdrop-filter:blur(8px);z-index:200;align-items:center;justify-content:center;padding:calc(20px + var(--sat)) calc(20px + var(--sar)) calc(20px + var(--sab)) calc(20px + var(--sal))}
@@ -182,7 +184,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
   </div>
   <div class="b b-p" id="startBtn">▶ 开始听写</div>
   <div class="hs">
-    <div class="hs-h"><div class="hs-t">历史</div><div class="hb" id="clearHistoryBtn">清空</div></div>
+    <div class="hs-h"><div class="hs-t" id="hsTitle">历史</div><div class="hb" id="clearHistoryBtn">清空</div></div>
     <div class="hl" id="hl"><div class="he">暂无</div></div>
   </div>
 </div>
@@ -989,6 +991,8 @@ function switchTab(v, presetText) {
   G('lk').style.display = sb === 'english' ? 'block' : 'none';
   G('lkp').style.display = sb === 'poem' ? 'block' : 'none';
   G('sz').style.display = sb === 'chinese' ? 'block' : 'none';
+  G('hsTitle').textContent = (SB_NAME[sb] || '语文') + ' · 历史';
+  rHst();
   updMeta();
 }
 
@@ -997,24 +1001,74 @@ function showLookupProgress(done, total) {
   G('lkBtn').textContent = msg;
 }
 
+var SB_NAME = { chinese: '语文', english: '英语', poem: '古诗' };
+var SB_UNIT = { chinese: '个词语', english: '个单词', poem: '句' };
+// 旧版本把「栏目 + 日期」写进了名称，右侧又显示一次日期，读作「[英] 英语 12/13 12/13」。
+var HIST_LEGACY_NAME = /^(语文|英语|古诗)\s+\d{1,2}\/\d{1,2}$/;
+
+function isLegacyHistoryName(name) {
+  return HIST_LEGACY_NAME.test(String(name == null ? '' : name).trim());
+}
+
+// 名称默认取内容摘要，栏目与日期由行内其他元素表达，不再重复。
+function historySummary(item) {
+  var sb = (item && item.sb) || 'chinese';
+  var lines = splitInputLines(String((item && item.text) || ''), sb);
+  if (!lines.length) return '未命名';
+  if (lines.length === 1) return lines[0];
+  return lines[0] + ' 等 ' + lines.length + ' ' + (SB_UNIT[sb] || SB_UNIT.chinese);
+}
+
+function historyTitle(item) {
+  var name = String((item && item.name) || '').trim();
+  if (name && !isLegacyHistoryName(name)) return name;
+  return historySummary(item);
+}
+
+// 只取当前栏目的条目，同时带回原数组下标——删除必须按原下标，否则会删错行。
+function historyOfSubject(list, sb) {
+  var out = [];
+  (Array.isArray(list) ? list : []).forEach(function (x, i) {
+    if (x && ((x.sb || 'chinese') === sb)) out.push({ item: x, index: i });
+  });
+  return out;
+}
+
+// 每个栏目各留 max 条：共用总上限会让「英语」把「语文」的挤掉。
+function trimHistoryBySubject(list, sb, max) {
+  var seen = 0;
+  return (Array.isArray(list) ? list : []).filter(function (x) {
+    if (!x || (x.sb || 'chinese') !== sb) return true;
+    seen += 1;
+    return seen <= max;
+  });
+}
+
 function rHst() {
   var lst = G('hl');
-  var h = getHistory();
+  // 只展示当前栏目保存的内容：英语的历史不该出现在语文或古诗栏里。
+  var mine = historyOfSubject(getHistory(), S.sb);
   lst.textContent = '';
-  if (!h.length) {
+  if (!mine.length) {
     var empty = document.createElement('div');
     empty.className = 'he';
     empty.textContent = '暂无';
     lst.appendChild(empty);
     return;
   }
-  h.forEach(function (x, i) {
+  mine.forEach(function (rec) {
+    var x = rec.item, i = rec.index;
     var row = document.createElement('div');
     row.className = 'hi';
 
+    // 栏目已由上方标题表达，行内不再重复栏目前缀
     var label = document.createElement('span');
-    var ic = { chinese: '语', english: '英', poem: '诗' }[x && x.sb] || '语';
-    label.textContent = '[' + ic + '] ' + String((x && x.name) || '未命名');
+    label.className = 'hi-l';
+    label.textContent = historyTitle(x);
+    label.title = label.textContent;
+
+    var tail = document.createElement('span');
+    tail.className = 'hi-w';
 
     var ts = x ? Number(x.time) : NaN;
     var date = document.createElement('span');
@@ -1044,12 +1098,13 @@ function rHst() {
       clearLookupResult();
       G('lkBtn').textContent = '🔍 查词';
       switchTab(x2.sb || 'chinese', String(x2.text || ''));
-      toast('已加载：' + String(x2.name || '未命名'));
+      toast('已加载：' + historyTitle(x2));
     });
 
+    tail.appendChild(date);
+    tail.appendChild(del);
     row.appendChild(label);
-    row.appendChild(date);
-    row.appendChild(del);
+    row.appendChild(tail);
     lst.appendChild(row);
   });
   enhanceA11y(lst);
@@ -1912,7 +1967,7 @@ function bindEvents() {
   G('svBtn').addEventListener('click', function () {
     autoFormatInput(true);
     if (!I.value.trim()) { toast('请先输入内容'); return; }
-    SN.value = { chinese: '语文', english: '英语', poem: '古诗' }[S.sb] + ' ' + new Date().toLocaleString('zh-CN', { month: 'numeric', day: 'numeric' });
+    SN.value = historySummary({ text: I.value, sb: S.sb });
     G('svOk').textContent = '保存';
     G('svOk').removeAttribute('disabled');
     SD.classList.add('on');
@@ -1937,7 +1992,8 @@ function bindEvents() {
       Object.keys(used).slice(0, CFG.historyMnMax).forEach(function (k) { mn[k] = used[k]; });
       var h = getHistory();
       h.unshift({ name: n, sb: S.sb, text: t, mn: mn, time: Date.now() });
-      if (h.length > CFG.historyMax) h = h.slice(0, CFG.historyMax);
+      // 每栏各留 historyMax 条，避免一栏把另一栏挤掉
+      h = trimHistoryBySubject(h, S.sb, CFG.historyMax);
       if (setHistory(h)) {
         btn.textContent = '已保存';
         SD.classList.remove('on');
@@ -1985,12 +2041,17 @@ function bindEvents() {
   });
 
   G('clearHistoryBtn').addEventListener('click', async function () {
-    if (!getHistory().length) { toast('历史已为空'); return; }
-    var ok = await askConfirm('确定清空全部历史吗？');
+    var sb = S.sb;
+    var all = getHistory();
+    var mine = historyOfSubject(all, sb);
+    if (!mine.length) { toast((SB_NAME[sb] || '本栏') + '还没有历史'); return; }
+    var ok = await askConfirm('确定清空「' + (SB_NAME[sb] || '本栏') + '」的 ' + mine.length + ' 条历史吗？其他栏目会保留');
     if (!ok) return;
-    _safeLocalRemove(LC.hst);
-    rHst();
-    toast('历史已清空');
+    var keep = all.filter(function (x) { return !x || (x.sb || 'chinese') !== sb; });
+    if (setHistory(keep)) {
+      rHst();
+      toast('已清空本栏历史');
+    }
   });
 
   G('cfCancel').addEventListener('click', function () { closeConfirm(false); });
