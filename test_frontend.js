@@ -337,6 +337,41 @@ describe('history is scoped to its own tab', () => {
   });
 });
 
+describe('history count is unlimited, only storage is capped', () => {
+  test('max <= 0 means no count limit', () => {
+    const many = [];
+    for (let i = 0; i < 200; i++) many.push({ sb: 'chinese', text: 'w' + i, time: i });
+    assert.equal(sandbox.trimHistoryBySubject(many, 'chinese', 0).length, 200);
+    assert.equal(sandbox.trimHistoryBySubject(many, 'chinese', -1).length, 200);
+    assert.equal(sandbox.trimHistoryBySubject(many, 'chinese', 10).length, 10, '显式小上限仍生效');
+  });
+
+  test('nothing is dropped while under the byte budget', () => {
+    const items = [{ sb: 'chinese', text: '苹果', time: 1 }];
+    eq(sandbox.trimHistoryByBytes(items, 10000), items);
+  });
+
+  test('over budget drops the oldest and keeps the newest', () => {
+    const items = [
+      { sb: 'chinese', text: '最新的', time: 3 },
+      { sb: 'chinese', text: '中间的', time: 2 },
+      { sb: 'chinese', text: '最旧的', time: 1 },
+    ];
+    const budget = 90;
+    const out = sandbox.trimHistoryByBytes(items, budget);
+    assert.ok(sandbox.historyBytes(out) <= budget, '结果必须落到预算内');
+    assert.equal(out[0].text, '最新的');
+    assert.ok(!out.some((x) => x.text === '最旧的'), '最旧的先被丢');
+  });
+
+  test('byte count tracks payload size', () => {
+    const small = sandbox.historyBytes([{ sb: 'chinese', text: 'a' }]);
+    const big = sandbox.historyBytes([{ sb: 'chinese', text: 'a'.repeat(1000) }]);
+    assert.ok(big > small + 900);
+    assert.equal(sandbox.historyBytes(null), 2, 'null 视作空数组');
+  });
+});
+
 describe('speech audio is versioned so a new voice actually plays', () => {
   test('tts requests carry the engine version', () => {
     assert.ok(/TTS_VER\s*=/.test(html), '需要音源版本常量');

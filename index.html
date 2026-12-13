@@ -86,7 +86,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
 .hs-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
 .hs-t{font-size:13px;font-weight:600;color:#8a90a0}
 .hb{padding:8px 12px;min-height:40px;border-radius:8px;border:1.5px solid #dfe3ec;background:#fff;font-size:13px;color:#666}
-.hl{display:flex;flex-direction:column;gap:6px}
+.hl{display:flex;flex-direction:column;gap:6px;max-height:340px;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .hi{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:8px;background:#f7f8fb;border:1px solid #e6e9f1;font-size:14px}
 .hi-l{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hi-w{flex:0 0 auto;display:flex;align-items:center;gap:8px;margin-left:8px}
@@ -259,7 +259,9 @@ var LC = {
   hst: 'dh',
 };
 var CFG = {
-  historyMax: 10,
+  // 0 = 条数不限；真正的约束是浏览器存储空间，见 historyMaxBytes
+  historyMax: 0,
+  historyMaxBytes: 2000000,
   historyMnMax: 20,
   dictCacheMax: 600,
   maxResultRows: 300,
@@ -991,7 +993,6 @@ function switchTab(v, presetText) {
   G('lk').style.display = sb === 'english' ? 'block' : 'none';
   G('lkp').style.display = sb === 'poem' ? 'block' : 'none';
   G('sz').style.display = sb === 'chinese' ? 'block' : 'none';
-  G('hsTitle').textContent = (SB_NAME[sb] || '语文') + ' · 历史';
   rHst();
   updMeta();
 }
@@ -1036,18 +1037,47 @@ function historyOfSubject(list, sb) {
 
 // 每个栏目各留 max 条：共用总上限会让「英语」把「语文」的挤掉。
 function trimHistoryBySubject(list, sb, max) {
+  var src = Array.isArray(list) ? list : [];
+  if (!(max > 0)) return src.slice();          // max<=0 表示不限条数
   var seen = 0;
-  return (Array.isArray(list) ? list : []).filter(function (x) {
+  return src.filter(function (x) {
     if (!x || (x.sb || 'chinese') !== sb) return true;
     seen += 1;
     return seen <= max;
   });
 }
 
+function historyBytes(list) {
+  try {
+    return JSON.stringify(Array.isArray(list) ? list : []).length;
+  } catch (e) {
+    return 0;
+  }
+}
+
+// 存储空间才是硬约束：超限时从最旧的开始丢，保住最近保存的。
+function trimHistoryByBytes(list, maxBytes) {
+  var arr = Array.isArray(list) ? list.slice() : [];
+  if (!(maxBytes > 0)) return arr;
+  var total = historyBytes(arr);
+  if (total <= maxBytes) return arr;
+  var order = arr.map(function (x, i) {
+    return { i: i, t: Number(x && x.time) || 0 };
+  }).sort(function (a, b) { return a.t - b.t || b.i - a.i; });
+  var dropped = {};
+  for (var k = 0; k < order.length && total > maxBytes; k++) {
+    dropped[order[k].i] = 1;
+    total -= historyBytes([arr[order[k].i]]);
+  }
+  return arr.filter(function (x, i) { return !dropped[i]; });
+}
+
 function rHst() {
   var lst = G('hl');
   // 只展示当前栏目保存的内容：英语的历史不该出现在语文或古诗栏里。
   var mine = historyOfSubject(getHistory(), S.sb);
+  G('hsTitle').textContent = (SB_NAME[S.sb] || '语文') + ' · 历史'
+    + (mine.length ? '（' + mine.length + '）' : '');
   lst.textContent = '';
   if (!mine.length) {
     var empty = document.createElement('div');
@@ -1992,9 +2022,16 @@ function bindEvents() {
       Object.keys(used).slice(0, CFG.historyMnMax).forEach(function (k) { mn[k] = used[k]; });
       var h = getHistory();
       h.unshift({ name: n, sb: S.sb, text: t, mn: mn, time: Date.now() });
-      // 每栏各留 historyMax 条，避免一栏把另一栏挤掉
+      // 条数默认不限；只有存储空间不够时才从最旧的开始丢
       h = trimHistoryBySubject(h, S.sb, CFG.historyMax);
-      if (setHistory(h)) {
+      h = trimHistoryByBytes(h, CFG.historyMaxBytes);
+      var saved = setHistory(h);
+      if (!saved) {
+        // 仍然写不进去：丢掉最旧的四分之一再试，总比整条保存失败好
+        var keep = Math.max(1, Math.floor(h.length * 0.75));
+        saved = setHistory(h.slice(0, keep));
+      }
+      if (saved) {
         btn.textContent = '已保存';
         SD.classList.remove('on');
         rHst();
