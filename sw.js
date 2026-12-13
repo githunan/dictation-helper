@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dictation-helper-v7';
+const CACHE_NAME = 'dictation-helper-v8';
 const LOOKUP_CACHE_NAME = 'dictation-helper-lookup-v1';
 const LOOKUP_CACHE_MAX = 200;
 
@@ -7,8 +7,10 @@ const CORE_ASSETS = [
   '/index.html',
   '/manifest.webmanifest',
   '/icon-1024.png',
+  '/icon-180.png',
   '/icon-192.png',
-  '/icon-512.png'
+  '/icon-512.png',
+  '/ciyu.json'
 ];
 
 self.addEventListener('install', (event) => {
@@ -113,10 +115,30 @@ self.addEventListener('fetch', (event) => {
   if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     event.respondWith(
       fetch(req).then((resp) => {
-        const cp = resp.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', cp)).catch(() => {});
+        // 只有成功响应才进缓存：把一次 404/500 固化下来会让用户长期拿到错误页
+        if (resp && resp.ok) {
+          const cp = resp.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', cp)).catch(() => {});
+        }
         return resp;
       }).catch(() => caches.match(req).then((c) => c || caches.match('/index.html')))
+    );
+    return;
+  }
+
+  // 词语表会随教材调整而更新，不能用 cache-first 钉死
+  if (url.pathname === '/ciyu.json') {
+    event.respondWith(
+      fetch(req).then((resp) => {
+        if (resp && resp.ok) {
+          const cp = resp.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, cp)).catch(() => {});
+        }
+        return resp;
+      }).catch(() => caches.match(req).then((c) => c || new Response(
+        JSON.stringify({ meta: {}, books: {} }),
+        { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }
+      )))
     );
     return;
   }
@@ -126,8 +148,11 @@ self.addEventListener('fetch', (event) => {
     caches.match(req).then((cached) => {
       if (cached) return cached;
       return fetch(req).then((resp) => {
-        const cp = resp.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(req, cp)).catch(() => {});
+        // 同上：错误响应不入缓存
+        if (resp && resp.ok) {
+          const cp = resp.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, cp)).catch(() => {});
+        }
         return resp;
       });
     }).catch(() => caches.match('/index.html'))

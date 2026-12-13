@@ -140,6 +140,50 @@ def _log_safe(text, limit=60):
     return cleaned[:limit]
 
 
+HEX2 = re.compile(r"^[0-9A-Fa-f]{2}$")
+
+
+def query_is_sane(qs):
+    """Reject malformed percent escapes.
+
+    parse_qs() decodes "%ZZ" to the literal "%ZZ", so a typo used to be looked
+    up as a real word and even produced an outbound request.
+    """
+    i, n = 0, len(qs or "")
+    while i < n:
+        if qs[i] == "%":
+            if i + 2 >= n or not HEX2.match(qs[i + 1:i + 3]):
+                return False
+            i += 3
+        else:
+            i += 1
+    return True
+
+
+def query_decodes_cleanly(query):
+    """A legal-looking escape can still be an incomplete UTF-8 sequence
+    ("%E4%90"), which decodes to U+FFFD and then gets looked up as a title."""
+    try:
+        values = urllib.parse.parse_qs(query or "", keep_blank_values=True)
+    except Exception:
+        return False
+    for items in values.values():
+        for v in items:
+            if "\ufffd" in v:
+                return False
+    return True
+
+
+def has_speakable(text):
+    """True when the text carries at least one letter, digit or Han character.
+
+    Pure control characters, zero-width spaces and bare punctuation used to
+    reach the TTS engine and come back as a short silent clip that the UI then
+    played as if it were the word.
+    """
+    return bool(re.search(r"[0-9A-Za-z\u4e00-\u9fff]", str(text or "")))
+
+
 def clean_history_items(items, max_items=HISTORY_MAX_ITEMS):
     """Keep only records the page can render; drop anything malformed."""
     if not isinstance(items, list):
@@ -323,6 +367,11 @@ class DictationHandler(http.server.SimpleHTTPRequestHandler):
         return True
 
     def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/api/") and (
+                not query_is_sane(parsed.query) or not query_decodes_cleanly(parsed.query)):
+            self.send_json({"error": "请求参数编码不合法"}, code=400)
+            return
         if self.path.startswith("/api/lookup"):
             if self.too_many("lookup"):
                 return
@@ -434,7 +483,10 @@ class DictationHandler(http.server.SimpleHTTPRequestHandler):
         except (TypeError, ValueError):
             self.send_json({"error": "请求参数不合法"}, code=400)
             return
-        if cl <= 0 or cl > HISTORY_MAX_BODY:
+        if cl <= 0:
+            self.send_json({"error": "请求参数不合法"}, code=400)
+            return
+        if cl > HISTORY_MAX_BODY:
             self.send_json({"error": "历史数据过大"}, code=413)
             return
         try:
@@ -635,6 +687,9 @@ class DictationHandler(http.server.SimpleHTTPRequestHandler):
         lang = (p.get("lang", ["en-US"])[0] or "en-US").strip()
         if not text:
             self.send_json({"error": "empty text"}, code=400)
+            return
+        if not has_speakable(text):
+            self.send_json({"error": "text has nothing to read"}, code=400)
             return
         if len(text) > TTS_TEXT_MAX_LEN:
             self.send_json({"error": "text too long"}, code=400)

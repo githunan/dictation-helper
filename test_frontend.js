@@ -372,6 +372,28 @@ describe('history count is unlimited, only storage is capped', () => {
   });
 });
 
+describe('bulk requests stay inside the server caps', () => {
+  test('chunkList splits by size and keeps every item', () => {
+    eq(sandbox.chunkList([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+    eq(sandbox.chunkList([1, 2], 5), [[1, 2]]);
+    eq(sandbox.chunkList([], 5), []);
+    eq(sandbox.chunkList(null, 5), []);
+    eq(sandbox.chunkList([1, 2, 3], 0), [[1, 2, 3]], '批次大小非法时整块提交，不能丢数据');
+    const many = Array.from({ length: 300 }, (_, i) => i);
+    assert.equal(sandbox.chunkList(many, 200).reduce((n, b) => n + b.length, 0), 300, '分块后总数不变');
+  });
+
+  test('batch sizes match the server limits', () => {
+    assert.equal(sandbox.CFG.poemBatch, 20, '与服务端 POEM_MAX_TITLES 对齐');
+    assert.equal(sandbox.CFG.spellBatch, 200, '与服务端 SPELL_MAX_WORDS 对齐');
+  });
+
+  test('both bulk endpoints are actually batched', () => {
+    assert.ok(/chunkList\(uniq, CFG\.poemBatch\)/.test(html), '古诗查询要分批');
+    assert.ok(/chunkList\(uniq, CFG\.spellBatch\)/.test(html), '拼写检查要分批');
+  });
+});
+
 describe('history lives on the server, not only in the browser', () => {
   test('merging keeps both sides, newest first', () => {
     const remote = [{ time: 300, sb: 'chinese', name: 'A', text: 'a' }];

@@ -270,6 +270,35 @@ class PoemEndpointTest(unittest.TestCase):
         self.assertEqual(stub.code, 503)
 
 
+class InputValidationTest(unittest.TestCase):
+    """非法编码和无实义文本必须在入口拦下，不能变成真实查询或朗读。"""
+
+    def test_query_is_sane(self):
+        self.assertTrue(server.query_is_sane("word=%E4%B9%90&lang=zh-CN"))
+        self.assertTrue(server.query_is_sane(""))
+        self.assertTrue(server.query_is_sane("text=100%25off"))
+        self.assertFalse(server.query_is_sane("word=%ZZ"), "非法转义要拒绝")
+        self.assertFalse(server.query_is_sane("word=%E4%9"), "截断的转义要拒绝")
+        self.assertFalse(server.query_is_sane("word=100%"), "裸百分号要拒绝")
+
+    def test_query_decodes_cleanly(self):
+        self.assertTrue(server.query_decodes_cleanly("word=%E8%8B%B9%E6%9E%9C"))
+        self.assertTrue(server.query_decodes_cleanly(""))
+        self.assertFalse(server.query_decodes_cleanly("title=%E4%90"),
+                         "截断的 UTF-8 会解码成替换字符，必须拒绝")
+
+    def test_has_speakable(self):
+        self.assertTrue(server.has_speakable("苹果"))
+        self.assertTrue(server.has_speakable("apple"))
+        self.assertTrue(server.has_speakable("123"))
+        self.assertTrue(server.has_speakable("don't"))
+        self.assertFalse(server.has_speakable("\x00\x07"))
+        self.assertFalse(server.has_speakable("\u200b"))
+        self.assertFalse(server.has_speakable("，，。"))
+        self.assertFalse(server.has_speakable(""))
+        self.assertFalse(server.has_speakable(None))
+
+
 class HistoryStoreTest(unittest.TestCase):
     """历史记录必须能落盘，否则清一次浏览器缓存就全丢。"""
 

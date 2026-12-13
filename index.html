@@ -269,6 +269,10 @@ var CFG = {
   poemCacheMax: 300,
   prefetchMax: 40,
   pollMs: 120,
+  // 必须与服务端 SPELL_MAX_WORDS / POEM_MAX_TITLES 对齐：
+  // 服务端是「截断」而非拒收，一次超量会让后半段静默丢失。
+  spellBatch: 200,
+  poemBatch: 20,
 };
 
 var DICT_CACHE = {};
@@ -349,6 +353,16 @@ function setHistory(h) {
 
 // 合并两边记录：按「时间 + 栏目 + 名称 + 正文前 40 字」去重，按时间倒序。
 // 用并集而不是「服务器覆盖本地」，是为了让离线期间保存的记录不被抹掉。
+// 按上限切分批次；服务端超出部分会被丢弃，必须由前端分批提交。
+function chunkList(list, size) {
+  var src = Array.isArray(list) ? list : [];
+  var step = Math.floor(Number(size)) || 0;
+  if (step <= 0) return src.length ? [src] : [];
+  var out = [];
+  for (var i = 0; i < src.length; i += step) out.push(src.slice(i, i + step));
+  return out;
+}
+
 function mergeHistory(a, b) {
   var seen = {}, out = [];
   (Array.isArray(a) ? a : []).concat(Array.isArray(b) ? b : []).forEach(function (x) {
@@ -1445,20 +1459,26 @@ function fetchSpelling(words) {
     uniq.push(k);
   });
   if (!uniq.length) return Promise.resolve();
-  return fetch('/api/spell', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ words: uniq })
-  }).then(function (r) {
-    if (!r.ok) throw new Error('spell ' + r.status);
-    return r.json();
-  }).then(function (d) {
-    var res = (d && d.results) || {};
-    Object.keys(res).forEach(function (k) {
-      if (res[k] && res[k].status) SPELL[k] = res[k];
+  // 服务端一次只处理 SPELL_MAX_WORDS(200) 个，超量部分会静默丢掉拼写结果
+  var batches = chunkList(uniq, CFG.spellBatch);
+  return batches.reduce(function (chain, batch) {
+    return chain.then(function () {
+      return fetch('/api/spell', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ words: batch })
+      }).then(function (r) {
+        if (!r.ok) throw new Error('spell ' + r.status);
+        return r.json();
+      }).then(function (d) {
+        var res = (d && d.results) || {};
+        Object.keys(res).forEach(function (k) {
+          if (res[k] && res[k].status) SPELL[k] = res[k];
+        });
+        trimObj(SPELL, CFG.spellCacheMax);
+      }).catch(function () {});
     });
-    trimObj(SPELL, CFG.spellCacheMax);
-  }).catch(function () {});
+  }, Promise.resolve());
 }
 
 function spellingIssues(words) {
@@ -1735,22 +1755,30 @@ function fetchPoems(titles) {
     uniq.push(k);
   });
   if (!uniq.length) return Promise.resolve(true);
-  return fetch('/api/poem', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ titles: uniq })
-  }).then(function (r) {
-    if (!r.ok) throw new Error('poem ' + r.status);
-    return r.json();
-  }).then(function (d) {
-    var rows = (d && d.results) || [];
-    rows.forEach(function (row) {
-      POEM_CACHE[poemKey(row.title)] = row.matches || [];
+  // 服务端一次只处理 POEM_MAX_TITLES(20) 个，批量提交会让第 21 个起被当成「未找到」
+  var batches = chunkList(uniq, CFG.poemBatch);
+  var failed = false;
+  return batches.reduce(function (chain, batch) {
+    return chain.then(function () {
+      return fetch('/api/poem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ titles: batch })
+      }).then(function (r) {
+        if (!r.ok) throw new Error('poem ' + r.status);
+        return r.json();
+      }).then(function (d) {
+        var rows = (d && d.results) || [];
+        rows.forEach(function (row) {
+          POEM_CACHE[poemKey(row.title)] = row.matches || [];
+        });
+      }).catch(function () {
+        failed = true;
+      });
     });
+  }, Promise.resolve()).then(function () {
     trimObj(POEM_CACHE, CFG.poemCacheMax);
-    return true;
-  }).catch(function () {
-    return false;
+    return !failed;
   });
 }
 
@@ -2171,6 +2199,11 @@ function bindEvents() {
         ? '输入框是空的；要用生字表就点上面的「用这 ' + SZ.items.length + ' 个词」'
         : '请先输入听写内容');
       return;
+    }
+    // 中文连写会被自动分词，一行也可能拆出上千条；按解析后的条目数提醒，
+    // 否则「粘贴一段话」会变成几百上千条听写项而用户毫无察觉。
+    if (items.length > 200) {
+      toast('共 ' + items.length + ' 条，将逐条朗读；建议分几次进行');
     }
     if (S.sb === 'english') {
       var texts = items.map(function (x) { return x.text; });

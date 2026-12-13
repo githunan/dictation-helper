@@ -168,8 +168,8 @@ graph LR
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | `GET` | `/api/lookup?word=apple` | 查词，返回 `{word, meaning, source, via, alternatives}` |
-| `GET/POST` | `/api/spell` | 拼写检查，`{"words": ["aple", ...]}` → `{results: {aple: {status, suggestion, suggestions}}}` |
-| `GET/POST` | `/api/poem` | 按诗名取诗句，`{"titles": ["静夜思"]}` → `{results: [{title, matches: [{title, author, dynasty, lines, src}]}]}` |
+| `GET/POST` | `/api/spell` | 拼写检查，`{"words": ["aple", ...]}` → `{results: {aple: {status, suggestion, suggestions}}}`；**单次最多 200 词** |
+| `GET/POST` | `/api/poem` | 按诗名取诗句，`{"titles": ["静夜思"]}` → `{results: [{title, matches: [{title, author, dynasty, lines, src}]}]}`；**单次最多 20 个标题** |
 | `GET` | `/api/tts?text=苹果&lang=zh-CN&v=v2` | 合成音频（`audio/mpeg`），服务端缓存；`v` 只是客户端缓存版本号，服务端忽略 |
 | `GET` | `/api/history` | 读取历史记录，`{items: [...], count: n}` |
 | `POST` | `/api/history` | 覆盖写入历史记录，`{"items": [...]}`；服务端会剔除空正文、非法栏目与超长字段 |
@@ -177,6 +177,8 @@ graph LR
 | `GET` | `/ciyu.json` | 静态词语表（10 册 2196 词），生字听写直接从浏览器取 |
 
 **限流**（单客户端每分钟）：查词 600、拼写 120、诗句 120、朗读 900、历史 180；超限返回 `429`。
+
+> 批量接口是按上限**截断**而非拒收，所以前端必须自己分批：拼写每 200 词一批、诗句每 20 个标题一批（`CFG.spellBatch` / `CFG.poemBatch`）。不分批会让后半段静默丢失结果。
 
 ### `src` 字段
 
@@ -260,8 +262,8 @@ journalctl -u dictation-app -f
 ## 测试
 
 ```bash
-python3 -m unittest test_lru test_poems test_server test_spell   # 后端 80 项
-node --test test_frontend.js                                     # 前端 54 项
+python3 -m unittest test_lru test_poems test_server test_spell   # 后端 89 项
+node --test test_frontend.js                                     # 前端 73 项
 ```
 
 | 测试文件 | 项数 | 覆盖 |
