@@ -222,6 +222,21 @@ def clean_history_items(items, max_items=HISTORY_MAX_ITEMS):
     return out
 
 
+def history_payload_items(raw_items):
+    """Normalise POST /api/history into (items, error); one of them is None.
+
+    ``[]`` is the client saying "clear everything". A *non-empty* list that
+    cleans down to nothing is a malformed payload, not a clear request -- if we
+    treated it as a clear, one buggy POST would silently wipe the history.
+    """
+    items = clean_history_items(raw_items)
+    if items is None:
+        return None, "历史数据格式不正确"
+    if not items and raw_items:
+        return None, "历史数据格式不正确"
+    return items, None
+
+
 def history_load():
     try:
         with open(HISTORY_PATH, encoding="utf-8") as fh:
@@ -494,9 +509,10 @@ class DictationHandler(http.server.SimpleHTTPRequestHandler):
         except Exception:
             self.send_json({"error": "请求参数错误"}, code=400)
             return
-        items = clean_history_items(data.get("items") if isinstance(data, dict) else None)
-        if items is None:
-            self.send_json({"error": "历史数据格式不正确"}, code=400)
+        raw_items = data.get("items") if isinstance(data, dict) else None
+        items, err = history_payload_items(raw_items)
+        if err:
+            self.send_json({"error": err}, code=400)
             return
         if not history_save(items):
             self.send_json({"error": "历史保存失败"}, code=500)
@@ -629,10 +645,11 @@ class DictationHandler(http.server.SimpleHTTPRequestHandler):
             candidates = []
             for w, name, value in raw:
                 if isinstance(value, str):
-                    candidates.append({"source": name, "meaning": value, "via": w})
+                    candidates.append({"source": name, "meaning": value, "via": w, "order": 0})
                 else:
-                    for m in value:
-                        candidates.append({"source": name, "meaning": m, "via": w})
+                    # 词典内部义项的先后顺序是「常用→生僻」，保留序号参与排序。
+                    for idx, m in enumerate(value):
+                        candidates.append({"source": name, "meaning": m, "via": w, "order": idx})
 
             if not candidates:
                 LOG.warning("[%s] lookup %s no result (%.2fs)", rid, _log_safe(word),
@@ -647,11 +664,7 @@ class DictationHandler(http.server.SimpleHTTPRequestHandler):
             if zh_candidates:
                 candidates = zh_candidates
 
-            ranked = sorted(
-                candidates,
-                key=lambda x: _meaning_score(x["meaning"], x["source"]),
-                reverse=True,
-            )
+            ranked = _rank_candidates(candidates)
             best = ranked[0]
             alternatives = []
             seen = set([_meaning_key(best["meaning"])])
@@ -1065,8 +1078,8 @@ def _meaning_score(text, source):
     text = str(text or "")
     zh = len(re.findall(r"[\u4e00-\u9fff]", text))
     en = len(re.findall(r"[A-Za-z]", text))
-    # Trust the dictionary sources; length is only a weak tie-breaker so that
-    # verbose machine translations don't outrank a concise canonical meaning.
+    # Only a tie-breaker inside the same source+sense slot now: length alone is
+    # a bad proxy for "the meaning a child needs".
     score = min(zh, 24) * 3 + min(en, 40) * 0.05 + min(len(text), 50) * 0.05
     if source == "youdao":
         score += 3
@@ -1075,6 +1088,30 @@ def _meaning_score(text, source):
     elif source == "dictionaryapi":
         score -= 1.5
     return score
+
+
+# 词典比机器翻译可信；同一部词典里第 1 个义项就是最常用的那个。
+LOOKUP_SOURCE_RANK = {"youdao": 3, "google": 2, "dictionaryapi": 1}
+
+
+def _rank_candidates(candidates):
+    """Best sense first: source rank, then sense index, then length score.
+
+    Ranking by Chinese character count alone picked obscure senses over the
+    primary one -- youdao lists "n. 香蕉；香蕉树" then "adj. （非正式…）愚蠢的，
+    发狂的" for *banana*, and the longer second line used to win. Dictionary
+    order is editorial information, so it outranks verbosity.
+    """
+    def key(c):
+        meaning = c.get("meaning", "")
+        source = c.get("source", "")
+        return (
+            -LOOKUP_SOURCE_RANK.get(source, 0),
+            c.get("order", 0),
+            -_meaning_score(meaning, source),
+        )
+
+    return sorted(candidates or [], key=key)
 
 
 def _lookup_cache_get(word):

@@ -78,6 +78,35 @@ class MeaningTest(unittest.TestCase):
             server._extract_youdao_tr({"tr": ["a", "  b ", ""]}),
             "a；b",
         )
+
+
+class RankCandidatesTest(unittest.TestCase):
+    """banana: 有道把「n. 香蕉」放在第 1 位、adj 俚义放第 2 位。"""
+
+    def test_primary_sense_beats_longer_secondary(self):
+        banana = [
+            {"source": "youdao", "meaning": "香蕉；香蕉树；（Banana）巴纳纳（姓氏）", "order": 0},
+            {"source": "youdao", "meaning": "（非正式，通常作 bananas）愚蠢的，发狂的", "order": 1},
+        ]
+        self.assertEqual(server._rank_candidates(banana)[0]["order"], 0)
+
+    def test_dictionary_beats_machine_translation(self):
+        cands = [
+            {"source": "google", "meaning": "水，水域，雨水，水面，水位，水路，领海", "order": 0},
+            {"source": "youdao", "meaning": "水", "order": 0},
+        ]
+        self.assertEqual(server._rank_candidates(cands)[0]["source"], "youdao")
+
+    def test_later_sense_wins_when_only_option(self):
+        cands = [{"source": "youdao", "meaning": "苹果", "order": 2}]
+        self.assertEqual(len(server._rank_candidates(cands)), 1)
+
+    def test_empty(self):
+        self.assertEqual(server._rank_candidates([]), [])
+        self.assertEqual(server._rank_candidates(None), [])
+
+    def test_missing_fields_tolerated(self):
+        self.assertEqual(len(server._rank_candidates([{}, {"meaning": "苹果"}])), 2)
         self.assertEqual(
             server._extract_youdao_tr({"tr": [{"l": {"i": ["x", "y"]}}]}),
             "x；y",
@@ -320,6 +349,24 @@ class HistoryStoreTest(unittest.TestCase):
     def test_clean_items_rejects_non_list(self):
         self.assertIsNone(server.clean_history_items({"a": 1}))
         self.assertIsNone(server.clean_history_items("text"))
+
+    def test_payload_empty_list_means_clear(self):
+        items, err = server.history_payload_items([])
+        self.assertIsNone(err)
+        self.assertEqual(items, [], "显式送 [] 才是清空")
+
+    def test_payload_all_invalid_is_rejected_not_cleared(self):
+        # 曾经：全非法 -> 清洗成 [] -> 覆盖服务器历史（一次畸形 POST 就清空数据）
+        self.assertIsNone(server.history_payload_items(None)[0])
+        self.assertIsNone(server.history_payload_items("oops")[0])
+        items, err = server.history_payload_items([{"name": "无正文"}, {"text": "  "}])
+        self.assertIsNone(items)
+        self.assertTrue(err)
+
+    def test_payload_valid_rows_pass_through(self):
+        items, err = server.history_payload_items([{"text": "苹果", "name": "第一单元"}])
+        self.assertIsNone(err)
+        self.assertEqual(items[0]["text"], "苹果")
 
     def test_name_and_text_are_bounded(self):
         items = server.clean_history_items([{"text": "长" * 30000, "name": "名" * 100}])
