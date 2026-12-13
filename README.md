@@ -100,6 +100,12 @@ python3 server.py                 # 默认监听 0.0.0.0:2111
 > 没有 `poems.db` 也能跑：古诗栏退化成「粘贴诗句」模式，`/api/poem` 返回 503。
 > 没有 `vendor/edge-tts` 也能跑：朗读自动降级到 Google / 有道 / 百度。
 
+> **更新已有部署时不要覆盖 `poems.db`。** 它不在版本库里，构建规模取决于
+> `.poems_cache/` 里已经下到的语料：用一份半途的缓存重跑 `build_poems.py`
+> 只会得到几万甚至几千首，把线上 27.5 万首的库盖掉后，`春晓`、`望庐山瀑布`
+> 这类课本诗会直接查不到。只同步 `server.py`、`index.html`、`sw.js`，
+> 需要重建诗库时先确认 `/api/health` 里的 `poems` 数字没有变小。
+
 ### 加到 iPad / iOS 主屏幕
 
 1. Safari 打开 `http://<内网IP>:2111`
