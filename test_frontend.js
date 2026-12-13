@@ -372,6 +372,36 @@ describe('history count is unlimited, only storage is capped', () => {
   });
 });
 
+describe('history lives on the server, not only in the browser', () => {
+  test('merging keeps both sides, newest first', () => {
+    const remote = [{ time: 300, sb: 'chinese', name: 'A', text: 'a' }];
+    const local = [{ time: 100, sb: 'chinese', name: 'B', text: 'b' }];
+    eq(sandbox.mergeHistory(remote, local).map((x) => x.name), ['A', 'B']);
+  });
+
+  test('the same record seen on both sides appears once', () => {
+    const rec = { time: 300, sb: 'chinese', name: 'A', text: 'a' };
+    assert.equal(sandbox.mergeHistory([rec], [rec]).length, 1);
+    assert.equal(sandbox.mergeHistory([rec], [Object.assign({}, rec)]).length, 1, '内容相同即视为同一条');
+  });
+
+  test('records saved while offline are kept', () => {
+    const out = sandbox.mergeHistory([], [{ time: 1, sb: 'english', text: 'w' }]);
+    assert.equal(out.length, 1, '服务器为空时不能把本地记录抹掉');
+  });
+
+  test('junk entries are ignored', () => {
+    eq(sandbox.mergeHistory([null, 'x', {}], []), [{}]);
+    eq(sandbox.mergeHistory(null, null), []);
+  });
+
+  test('the page actually talks to /api/history', () => {
+    assert.ok(html.indexOf("fetch('/api/history'") >= 0, '需要向服务器读写历史');
+    assert.ok(/function postHistory/.test(html));
+    assert.ok(/syncHistory\(\);/.test(html), '启动时要拉一次服务器记录');
+  });
+});
+
 describe('speech audio is versioned so a new voice actually plays', () => {
   test('tts requests carry the engine version', () => {
     assert.ok(/TTS_VER\s*=/.test(html), '需要音源版本常量');

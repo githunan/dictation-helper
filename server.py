@@ -59,6 +59,13 @@ TTS_CACHE_MAX = 400
 TTS_TEXT_MAX_LEN = 200
 TTS_TIMEOUT = 10
 
+# 历史记录落盘：浏览器 localStorage 会被「清除网站数据」或换设备清空，
+# 服务器留一份才是真正的持久化。
+HISTORY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "history.json")
+HISTORY_LOCK = threading.Lock()
+HISTORY_MAX_ITEMS = 5000
+HISTORY_MAX_BODY = 8 * 1024 * 1024
+
 # 换引擎后旧音频不能继续发：缓存键带上引擎版本号。
 TTS_ENGINE_TAG = "v2"
 TTS_SYNTH_TIMEOUT = 6
@@ -85,6 +92,7 @@ RATE_LIMITS = {
     "spell": (120, 60),
     "poem": (120, 60),
     "tts": (900, 60),
+    "history": (180, 60),
 }
 CONNECTION_TIMEOUT = 15
 REQUEST_QUEUE_SIZE = 32
@@ -130,6 +138,74 @@ def _log_safe(text, limit=60):
     """Keep control characters out of log lines (log injection)."""
     cleaned = re.sub(r"[\x00-\x1f\x7f]", "", str(text or ""))
     return cleaned[:limit]
+
+
+def clean_history_items(items, max_items=HISTORY_MAX_ITEMS):
+    """Keep only records the page can render; drop anything malformed."""
+    if not isinstance(items, list):
+        return None
+    out = []
+    for x in items:
+        if len(out) >= max_items:
+            break
+        if not isinstance(x, dict):
+            continue
+        text = x.get("text")
+        if not isinstance(text, str) or not text.strip():
+            continue
+        sb = x.get("sb")
+        if sb not in ("chinese", "english", "poem"):
+            sb = "chinese"
+        try:
+            ts = int(x.get("time") or 0)
+        except (TypeError, ValueError):
+            ts = 0
+        name = x.get("name")
+        name = name[:40] if isinstance(name, str) else ""
+        raw_mn = x.get("mn")
+        mn = {}
+        if isinstance(raw_mn, dict):
+            for k, v in list(raw_mn.items())[:20]:
+                if isinstance(k, str) and isinstance(v, str):
+                    mn[k[:40]] = v[:500]
+        out.append({
+            "name": name,
+            "sb": sb,
+            "text": text[:20000],
+            "mn": mn,
+            "time": ts,
+        })
+    return out
+
+
+def history_load():
+    try:
+        with open(HISTORY_PATH, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, list) else []
+    except FileNotFoundError:
+        return []
+    except Exception:
+        LOG.warning("history load failed", exc_info=True)
+        return []
+
+
+def history_save(items):
+    """Write via temp file + replace so a crash cannot truncate the record."""
+    tmp = HISTORY_PATH + ".tmp"
+    with HISTORY_LOCK:
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(items, fh, ensure_ascii=False)
+            os.replace(tmp, HISTORY_PATH)
+            return True
+        except Exception:
+            LOG.warning("history save failed", exc_info=True)
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            return False
 
 
 class RateLimiter:
@@ -263,6 +339,10 @@ class DictationHandler(http.server.SimpleHTTPRequestHandler):
             if self.too_many("tts"):
                 return
             self.handle_tts()
+        elif self.path.startswith("/api/history"):
+            if self.too_many("history"):
+                return
+            self.handle_history_get()
         elif self.path.startswith("/api/health"):
             self.handle_health()
         elif self.path == "/" or self.path.startswith("/?"):
@@ -309,6 +389,10 @@ class DictationHandler(http.server.SimpleHTTPRequestHandler):
                 return
             words = data.get("words") if isinstance(data, dict) else None
             self.process_spell(words)
+        elif self.path == "/api/history":
+            if self.too_many("history"):
+                return
+            self.handle_history_post()
         elif self.path == "/api/poem":
             if self.too_many("poem"):
                 return
@@ -340,6 +424,34 @@ class DictationHandler(http.server.SimpleHTTPRequestHandler):
         w = p.get("word", [""])[0]
         self.process_lookup(w)
 
+    def handle_history_get(self):
+        items = history_load()
+        self.send_json({"items": items, "count": len(items)})
+
+    def handle_history_post(self):
+        try:
+            cl = int(self.headers.get("Content-Length", 0))
+        except (TypeError, ValueError):
+            self.send_json({"error": "请求参数不合法"}, code=400)
+            return
+        if cl <= 0 or cl > HISTORY_MAX_BODY:
+            self.send_json({"error": "历史数据过大"}, code=413)
+            return
+        try:
+            data = json.loads(self.rfile.read(cl))
+        except Exception:
+            self.send_json({"error": "请求参数错误"}, code=400)
+            return
+        items = clean_history_items(data.get("items") if isinstance(data, dict) else None)
+        if items is None:
+            self.send_json({"error": "历史数据格式不正确"}, code=400)
+            return
+        if not history_save(items):
+            self.send_json({"error": "历史保存失败"}, code=500)
+            return
+        LOG.info("history saved %d items", len(items))
+        self.send_json({"ok": True, "count": len(items)})
+
     def handle_health(self):
         self.send_json({
             "ok": True,
@@ -350,6 +462,7 @@ class DictationHandler(http.server.SimpleHTTPRequestHandler):
             "lookup_pending": LOOKUP_EXECUTOR._work_queue.qsize(),
             "spell_words": len(get_speller().words),
             "poems": get_poem_store().count,
+            "history": len(history_load()),
         })
 
     def handle_spell_get(self):

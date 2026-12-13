@@ -270,6 +270,65 @@ class PoemEndpointTest(unittest.TestCase):
         self.assertEqual(stub.code, 503)
 
 
+class HistoryStoreTest(unittest.TestCase):
+    """历史记录必须能落盘，否则清一次浏览器缓存就全丢。"""
+
+    def test_clean_items_drops_malformed_rows(self):
+        items = server.clean_history_items([
+            {"text": "苹果", "sb": "chinese", "name": "第一单元", "time": 1},
+            {"text": "   "},
+            {"text": "ok", "sb": "unknown"},
+            {"text": "x", "mn": {"k": "v", "bad": 1}},
+            "junk",
+            None,
+        ])
+        # 存活的是：苹果、ok（栏目非法回落）、x（非字符串释义被丢）
+        self.assertEqual(len(items), 3)
+        self.assertEqual([x["text"] for x in items], ["苹果", "ok", "x"])
+        self.assertEqual(items[1]["sb"], "chinese", "非法栏目回落到语文")
+        self.assertEqual(items[2]["mn"], {"k": "v"}, "只保留字符串释义，丢弃 bad")
+
+    def test_clean_items_rejects_non_list(self):
+        self.assertIsNone(server.clean_history_items({"a": 1}))
+        self.assertIsNone(server.clean_history_items("text"))
+
+    def test_name_and_text_are_bounded(self):
+        items = server.clean_history_items([{"text": "长" * 30000, "name": "名" * 100}])
+        self.assertEqual(len(items[0]["text"]), 20000)
+        self.assertEqual(len(items[0]["name"]), 40)
+
+    def test_item_cap(self):
+        many = [{"text": "w%d" % i} for i in range(6000)]
+        self.assertEqual(len(server.clean_history_items(many)), server.HISTORY_MAX_ITEMS)
+
+    def test_save_then_load_roundtrip(self):
+        import tempfile
+        old = server.HISTORY_PATH
+        with tempfile.TemporaryDirectory() as tmp:
+            server.HISTORY_PATH = os.path.join(tmp, "history.json")
+            try:
+                self.assertEqual(server.history_load(), [], "文件不存在时返回空列表")
+                data = [{"name": "a", "sb": "chinese", "text": "苹果", "mn": {}, "time": 1}]
+                self.assertTrue(server.history_save(data))
+                self.assertEqual(server.history_load(), data)
+                with open(server.HISTORY_PATH, encoding="utf-8") as fh:
+                    self.assertIn("苹果", fh.read(), "落盘时保留中文，不转义")
+            finally:
+                server.HISTORY_PATH = old
+
+    def test_corrupt_file_does_not_crash(self):
+        import tempfile
+        old = server.HISTORY_PATH
+        with tempfile.TemporaryDirectory() as tmp:
+            server.HISTORY_PATH = os.path.join(tmp, "history.json")
+            try:
+                with open(server.HISTORY_PATH, "w", encoding="utf-8") as fh:
+                    fh.write("{not json")
+                self.assertEqual(server.history_load(), [])
+            finally:
+                server.HISTORY_PATH = old
+
+
 class TtsSourceTest(unittest.TestCase):
     """Speech quality regressions: the dictionary source reads word by word."""
 

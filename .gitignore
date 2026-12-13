@@ -19,3 +19,7 @@ README.txt
 
 # 可选依赖：微软神经语音（15MB，pip install --target vendor edge-tts）
 vendor/
+
+# 服务器端历史记录（运行时生成，内容是用户数据）
+history.json
+history.json.tmp

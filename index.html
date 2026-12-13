@@ -328,8 +328,65 @@ function getHistory() {
   return Array.isArray(h) ? h : [];
 }
 
+// 浏览器只是缓存：真正的持久化在服务器 history.json，
+// 否则「清除网站数据」或换设备就全丢。
+function postHistory(list) {
+  try {
+    fetch('/api/history', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: Array.isArray(list) ? list : [] })
+    }).catch(function () {});
+  } catch (e) {}
+}
+
 function setHistory(h) {
-  return _safeLocalSet(LC.hst, Array.isArray(h) ? h : []);
+  var arr = Array.isArray(h) ? h : [];
+  var ok = _safeLocalSet(LC.hst, arr);
+  if (ok) postHistory(arr);
+  return ok;
+}
+
+// 合并两边记录：按「时间 + 栏目 + 名称 + 正文前 40 字」去重，按时间倒序。
+// 用并集而不是「服务器覆盖本地」，是为了让离线期间保存的记录不被抹掉。
+function mergeHistory(a, b) {
+  var seen = {}, out = [];
+  (Array.isArray(a) ? a : []).concat(Array.isArray(b) ? b : []).forEach(function (x) {
+    if (!x || typeof x !== 'object') return;
+    var key = [Number(x.time) || 0, x.sb || '', x.name || '',
+               String(x.text || '').slice(0, 40)].join('|');
+    if (seen[key]) return;
+    seen[key] = 1;
+    out.push(x);
+  });
+  return out.sort(function (p, q) { return (Number(q.time) || 0) - (Number(p.time) || 0); });
+}
+
+async function syncHistory() {
+  var local = getHistory();
+  var r;
+  try {
+    r = await fetch('/api/history');
+  } catch (e) {
+    return;                       // 服务器不可达：继续用本地缓存
+  }
+  if (!r.ok) return;
+  var remote = [];
+  try {
+    var d = await r.json();
+    remote = Array.isArray(d && d.items) ? d.items : [];
+  } catch (e) {
+    return;
+  }
+  if (!remote.length) {
+    // 服务器还没有记录（首次启用）：把浏览器里已有的历史迁上去
+    if (local.length) postHistory(local);
+    return;
+  }
+  var merged = trimHistoryByBytes(mergeHistory(remote, local), CFG.historyMaxBytes);
+  _safeLocalSet(LC.hst, merged);
+  rHst();
+  if (merged.length > remote.length) postHistory(merged);   // 本地有服务器缺的，回推
 }
 
 function _cleanLookupText(t) {
@@ -2254,6 +2311,7 @@ applySettingUI();
 bindEvents();
 switchTab('chinese');
 rHst();
+syncHistory();
 updMeta();
 document.addEventListener('touchstart', function () { window.speechSynthesis.getVoices(); }, { once: true });
 
